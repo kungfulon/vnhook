@@ -1,0 +1,567 @@
+"use strict";
+// vnlearn UI: live lines from the game (server-sent events), local word
+// analysis from the server, and AI explanations on demand.
+
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+const S = {
+  lines: new Map(),     // id -> line (with words)
+  order: [],            // ids, oldest first
+  cur: null,            // id of the line on screen
+  follow: true,         // jump to new lines as they arrive
+  sel: null,            // selected word index
+  expl: new Map(),      // id -> explanation result
+  explErr: new Map(),   // id -> error text
+  pending: new Set(),   // ids being explained
+  chat: new Map(),      // id -> [{role, content, backend}]
+  detailLoaded: new Set(),
+  settings: null,
+};
+
+function store(key, value) { try { localStorage.setItem(key, value); } catch { /* private mode */ } }
+function recall(key, fallback) { try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; } }
+
+async function api(method, path, body) {
+  const r = await fetch(path, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!r.ok) {
+    let msg = r.statusText;
+    try { msg = (await r.json()).detail || msg; } catch { /* not json */ }
+    throw new Error(msg);
+  }
+  return (r.headers.get("content-type") || "").includes("json") ? r.json() : r.text();
+}
+
+let toastTimer;
+function toast(msg, err = false) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.className = "toast" + (err ? " err" : "");
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.hidden = true), err ? 6000 : 2200);
+}
+
+// --- tiny Markdown for tutor answers (input is escaped first) ---------------------
+const inline = (s) => s.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>");
+function md(text) {
+  let html = "", list = null;
+  for (const raw of esc(text).split("\n")) {
+    const l = raw.replace(/^#+\s*/, "");
+    const m = l.match(/^\s*([-*•]|\d+[.)])\s+(.*)$/);
+    if (m) {
+      const tag = /\d/.test(m[1]) ? "ol" : "ul";
+      if (list !== tag) { if (list) html += `</${list}>`; html += `<${tag}>`; list = tag; }
+      html += `<li>${inline(m[2])}</li>`;
+      continue;
+    }
+    if (list) { html += `</${list}>`; list = null; }
+    if (l.trim()) html += `<p>${inline(l)}</p>`;
+  }
+  return list ? html + `</${list}>` : html;
+}
+
+// --- rendering the Japanese line ---------------------------------------------------
+const NOT_CLICKABLE = new Set(["補助記号", "記号", "空白"]);
+
+function furiHTML(w, insideGameRuby) {
+  return w.furigana.map(([t, r]) =>
+    r && !insideGameRuby ? `<ruby>${esc(t)}<rt class="f">${esc(r)}</rt></ruby>` : esc(t)).join("");
+}
+
+function wordHTML(w, i, insideGameRuby) {
+  const cls = ["w"];
+  if (!NOT_CLICKABLE.has(w.pos_ja)) cls.push("c");
+  if (w.content && !w.known) cls.push("unknown");
+  if (S.sel === i) cls.push("sel");
+  return `<span class="${cls.join(" ")}" data-i="${i}">${furiHTML(w, insideGameRuby)}</span>`;
+}
+
+function lineHTML(line) {
+  const words = line.words || [], rubies = line.ruby || [];
+  let html = "", i = 0;
+  while (i < words.length) {
+    const rb = rubies.find((r) => words[i].start >= r.start && words[i].start < r.end);
+    if (rb) {  // furigana from the game spans several words
+      let inner = "";
+      while (i < words.length && words[i].start < rb.end) { inner += wordHTML(words[i], i, true); i++; }
+      html += `<ruby class="game">${inner}<rt>${esc(rb.reading)}</rt></ruby>`;
+    } else {
+      html += wordHTML(words[i], i, false);
+      i++;
+    }
+  }
+  return html;
+}
+
+function speakerOf(line) {
+  if (line.kind === "choice") return "Choice";
+  return line.name || "Narration";
+}
+
+function renderCurrent() {
+  const line = S.lines.get(S.cur);
+  $("#btn-live").classList.toggle("on", S.follow);
+  if (!line) return;
+  $("#line-speaker").textContent = speakerOf(line);
+  const when = new Date(line.created * 1000).toLocaleTimeString();
+  $("#line-where").textContent = (line.scene >= 0 ? `scene ${line.scene} · line ${line.line_no} · ` : "") + when;
+  const box = $("#line-text");
+  box.innerHTML = lineHTML(line);
+  box.classList.toggle("small-text", (line.plain || line.text).length > 60);
+  box.classList.toggle("nofuri", !$("#opt-furigana").checked);
+  renderExplanation();
+  renderChat();
+  renderHistoryMarks();
+}
+
+// --- explanation -------------------------------------------------------------------------
+function explHTML(e) {
+  let h = `<p class="translation">${esc(e.translation)}</p>`;
+  if (e.literal) h += `<p class="literal">Literally: ${esc(e.literal)}</p>`;
+  if (e.breakdown?.length) {
+    h += `<div class="section-title">Breakdown</div><div class="breakdown">` + e.breakdown.map((b) =>
+      `<span class="chunk"><span class="jp">${esc(b.japanese)}</span><span class="rd">${esc(b.reading)}</span>` +
+      `<span class="mn">${esc(b.meaning)}</span></span>`).join("") + `</div>`;
+  }
+  if (e.grammar?.length) {
+    h += `<div class="section-title">Grammar</div><div class="grammar">` + e.grammar.map((g) =>
+      `<div class="gpoint"><div><span class="pat">${esc(g.pattern)}</span>${g.jlpt ? `<span class="badge">${esc(g.jlpt)}</span>` : ""}</div>` +
+      `<div class="mean">${esc(g.meaning)}</div><div>${esc(g.explanation)}</div>` +
+      (g.in_line ? `<div class="inl">「${esc(g.in_line)}」</div>` : "") + `</div>`).join("") + `</div>`;
+  }
+  if (e.vocabulary?.length) {
+    h += `<div class="section-title">Vocabulary</div><div class="vocab">` + e.vocabulary.map((v, i) =>
+      `<div class="vrow"><span class="jp">${esc(v.word)}<span class="rd">${esc(v.reading)}</span></span>` +
+      `<span>${esc(v.meaning)}${v.note ? `<span class="muted small"> · ${esc(v.note)}</span>` : ""}</span>` +
+      `<button class="add" data-v="${i}">+ Deck</button></div>`).join("") + `</div>`;
+  }
+  if (e.nuance) h += `<div class="section-title">Nuance</div><div class="nuance">${esc(e.nuance)}</div>`;
+  return h;
+}
+
+function renderExplanation() {
+  const card = $("#explain-card"), body = $("#explain-body"), info = $("#explain-info");
+  const id = S.cur, e = S.expl.get(id);
+  $("#btn-explain").disabled = S.pending.has(id);
+  if (S.pending.has(id)) {
+    card.hidden = false;
+    body.innerHTML = `<p><span class="spinner"></span>Asking ${esc(S.backendLabel || "the tutor")}…</p>`;
+    info.textContent = "";
+    return;
+  }
+  if (S.explErr.has(id)) {
+    card.hidden = false;
+    body.innerHTML = `<p class="error">${esc(S.explErr.get(id))}</p>`;
+    info.textContent = "";
+    return;
+  }
+  if (!e) { card.hidden = true; return; }
+  card.hidden = false;
+  body.innerHTML = explHTML(e);
+  info.textContent = (e._cached ? "cached · " : "") + (e._info || "");
+}
+
+async function explain(force = false) {
+  const id = S.cur;
+  if (id == null || S.pending.has(id)) return;
+  S.pending.add(id);
+  S.explErr.delete(id);
+  renderExplanation();
+  try {
+    const r = await api("POST", `/api/lines/${id}/explain`, { force });
+    S.expl.set(id, r);
+  } catch (err) {
+    S.explErr.set(id, err.message);
+  }
+  S.pending.delete(id);
+  if (id === S.cur) renderExplanation();
+  renderHistoryMarks();
+}
+
+// --- chat ----------------------------------------------------------------------------------
+function renderChat() {
+  const msgs = S.chat.get(S.cur) || [];
+  $("#chat").innerHTML = msgs.map((m) =>
+    `<div class="msg ${m.role}">${m.role === "user" ? `<p>${esc(m.content)}</p>` : md(m.content)}` +
+    (m.backend ? `<span class="info">${esc(m.backend)}</span>` : "") + `</div>`).join("");
+}
+
+async function ask(question) {
+  const id = S.cur;
+  if (id == null) return;
+  const msgs = S.chat.get(id) || [];
+  msgs.push({ role: "user", content: question }, { role: "assistant", content: "…", pending: true });
+  S.chat.set(id, msgs);
+  renderChat();
+  try {
+    const r = await api("POST", `/api/lines/${id}/ask`, { question });
+    msgs.splice(-1, 1, { role: "assistant", content: r.answer, backend: r._info });
+  } catch (err) {
+    msgs.splice(-2, 2);
+    toast(err.message, true);
+  }
+  if (id === S.cur) renderChat();
+}
+
+// --- word inspector ----------------------------------------------------------------------
+function entryHTML(e) {
+  const forms = (e.kanji.length ? e.kanji.slice(0, 3).join("・") + "【" + e.kana.slice(0, 3).join("・") + "】"
+    : e.kana.slice(0, 3).join("・"));
+  const senses = e.senses.slice(0, 4).map((s) =>
+    `<li>${s.pos.length ? `<span class="pos">${esc(s.pos.join(", "))}</span><br>` : ""}${esc(s.glosses.join("; "))}` +
+    (s.misc.length ? ` <span class="muted small">(${esc(s.misc.join(", "))})</span>` : "") + `</li>`).join("");
+  return `<div class="entry"><div class="forms">${esc(forms)}${e.common ? `<span class="common">common</span>` : ""}</div>` +
+    hanvietHTML(e.hanviet) + `<ol>${senses}</ol></div>`;
+}
+
+// Sino-Vietnamese reading of the entry's kanji spelling; hover a syllable for
+// its kanji and the other readings that kanji has.
+function hanvietHTML(hv) {
+  if (!hv || !S.settings?.show_hanviet) return "";
+  const parts = hv.chars.map((c) => {
+    const others = c.all.filter((v) => v !== c.vi);
+    const tip = `${c.kanji}: ${c.vi || "?"}` + (others.length ? ` (also ${others.join(", ")})` : "");
+    return `<span class="hvk" title="${esc(tip)}">${esc(c.vi || "?")}</span>`;
+  }).join(" ");
+  return `<div class="hv"><span class="hv-label">Hán Việt</span> ${parts}</div>`;
+}
+
+async function selectWord(i) {
+  const line = S.lines.get(S.cur);
+  if (!line) return;
+  const w = line.words[i];
+  S.sel = i;
+  $$("#line-text .w").forEach((el) => el.classList.toggle("sel", +el.dataset.i === i));
+  $("#word-empty").hidden = true;
+  const body = $("#word-body");
+  body.hidden = false;
+  const chips = [`<span class="chip">${esc(w.pos)}</span>`]
+    .concat(w.conj.map((c) => `<span class="chip conj">${esc(c)}</span>`)).join("");
+  const lemma = w.lemma !== w.surface ? `<span class="wd-lemma">${esc(w.lemma)}（${esc(w.lemma_reading)}）</span>` : "";
+  body.innerHTML = `
+    <div class="wd-head"><span class="wd-surface">${furiHTML(w, false)}</span>${lemma}</div>
+    <div class="chips">${chips}</div>
+    <div class="wd-actions">
+      <button class="primary" id="wd-explain">Explain in context</button>
+      <button class="ghost" id="wd-deck">+ Deck</button>
+      <button class="ghost" id="wd-known">${w.known ? "✓ Known" : "Mark known"}</button>
+    </div>
+    <div id="wd-dict"><span class="spinner"></span></div>
+    <div id="wd-ai"></div>`;
+  $("#wd-explain").onclick = () => explainWord(i);
+  $("#wd-known").onclick = () => setKnown([w.lemma], !w.known);
+  let entries = [];
+  $("#wd-deck").onclick = () => addCard({
+    word: w.lemma || w.surface, reading: w.lemma_reading || w.reading,
+    meaning: entries[0] ? entries[0].senses.slice(0, 2).map((s) => s.glosses.slice(0, 3).join(", ")).join("; ") : "",
+  }, $("#wd-deck"));
+  try {
+    const q = new URLSearchParams({ lemma: w.lemma, reading: w.lemma_reading, surface: w.surface });
+    entries = await api("GET", `/api/dict?${q}`);
+    if (S.sel === i) $("#wd-dict").innerHTML = entries.length ? entries.map(entryHTML).join("")
+      : `<p class="muted small">Not in JMdict. Try “Explain in context”.</p>`;
+  } catch (err) {
+    $("#wd-dict").innerHTML = `<p class="error">${esc(err.message)}</p>`;
+  }
+}
+
+async function explainWord(i) {
+  const id = S.cur, box = $("#wd-ai");
+  box.innerHTML = `<div class="ai-word"><span class="spinner"></span>Thinking…</div>`;
+  try {
+    const r = await api("POST", `/api/lines/${id}/word`, { index: i });
+    if (S.cur !== id || S.sel !== i) return;
+    box.innerHTML = `<div class="ai-word"><p><b>${esc(r.meaning_here)}</b></p><p>${esc(r.explanation)}</p>` +
+      (r.examples?.length ? `<div class="section-title">Examples</div>` + r.examples.map((x) =>
+        `<p class="ex">${esc(x.japanese)} <span class="muted small">${esc(x.reading)}</span><span class="en">${esc(x.english)}</span></p>`).join("") : "") +
+      (r.related?.length ? `<div class="section-title">Related</div>` + r.related.map((x) =>
+        `<div><span class="jp">${esc(x.word)}</span> <span class="muted small">${esc(x.reading)}</span> · ${esc(x.meaning)}</div>`).join("") : "") +
+      `<p class="muted small">${esc((r._cached ? "cached · " : "") + (r._info || ""))}</p></div>`;
+  } catch (err) {
+    box.innerHTML = `<div class="ai-word error">${esc(err.message)}</div>`;
+  }
+}
+
+// --- known words & deck ----------------------------------------------------------------
+async function setKnown(lemmas, known) {
+  try { await api("POST", "/api/known", { lemmas, known }); } catch (err) { toast(err.message, true); }
+}
+
+function applyKnown(lemmas, known) {
+  const set = new Set(lemmas);
+  for (const line of S.lines.values()) for (const w of line.words || []) if (set.has(w.lemma)) w.known = known;
+  const sel = S.sel;
+  renderCurrent();
+  if (sel != null) { S.sel = sel; selectWord(sel); }
+}
+
+async function addCard(card, button) {
+  const line = S.lines.get(S.cur);
+  try {
+    await api("POST", "/api/deck", {
+      sentence: line ? line.plain || line.text : "", translation: S.expl.get(S.cur)?.translation || "",
+      line_id: S.cur, note: "", ...card,
+    });
+    if (button) { button.textContent = "✓ Added"; button.classList.add("done"); }
+    loadDeck();
+  } catch (err) { toast(err.message, true); }
+}
+
+async function loadDeck() {
+  const cards = await api("GET", "/api/deck");
+  $("#deck-count").textContent = cards.length ? cards.length : "";
+  $("#deck-empty").hidden = cards.length > 0;
+  $("#deck-body").innerHTML = cards.map((c) => {
+    const sentence = esc(c.sentence).replace(esc(c.word), `<b>${esc(c.word)}</b>`);
+    return `<tr><td class="jp"><b>${esc(c.word)}</b><br><span class="muted small">${esc(c.reading)}</span></td>` +
+      `<td>${esc(c.meaning)}${c.note ? `<br><span class="muted small">${esc(c.note)}</span>` : ""}</td>` +
+      `<td><span class="jp">${sentence}</span>${c.translation ? `<br><span class="muted small">${esc(c.translation)}</span>` : ""}</td>` +
+      `<td><button class="link small" data-del="${c.id}">Remove</button></td></tr>`;
+  }).join("");
+}
+
+// --- history & navigation ------------------------------------------------------------
+function renderHistory() {
+  const items = S.order.slice(-300).reverse().map((id) => {
+    const l = S.lines.get(id);
+    return `<li data-id="${id}"><span class="hn">${esc(l.kind === "choice" ? "▸" : l.name || "")}</span>` +
+      `<span class="ht">${esc(l.plain || l.text)}</span><span class="hx"></span></li>`;
+  });
+  $("#history").innerHTML = items.join("");
+  renderHistoryMarks();
+}
+
+function renderHistoryMarks() {
+  for (const li of $$("#history li")) {
+    const id = +li.dataset.id;
+    li.classList.toggle("cur", id === S.cur);
+    const l = S.lines.get(id);
+    $(".hx", li).textContent = S.expl.has(id) || l?.explained ? "✓" : "";
+  }
+}
+
+async function show(id, { follow = false } = {}) {
+  if (!S.lines.has(id)) return;
+  S.cur = id;
+  S.sel = null;
+  S.follow = follow;
+  $("#word-body").hidden = true;
+  $("#word-empty").hidden = false;
+  renderCurrent();
+  if (!S.detailLoaded.has(id)) {
+    S.detailLoaded.add(id);
+    try {
+      const d = await api("GET", `/api/lines/${id}`);
+      if (d.explanation && !S.expl.has(id)) S.expl.set(id, d.explanation);
+      if (d.chat?.length && !S.chat.has(id)) S.chat.set(id, d.chat);
+      if (S.cur === id) { renderExplanation(); renderChat(); }
+    } catch { S.detailLoaded.delete(id); }
+  }
+}
+
+function step(delta) {
+  const i = S.order.indexOf(S.cur);
+  const j = Math.max(0, Math.min(S.order.length - 1, i + delta));
+  if (S.order[j] != null) show(S.order[j], { follow: j === S.order.length - 1 });
+}
+
+function upsertLine(line) {
+  const existing = S.lines.get(line.id);
+  if (existing && existing.text !== line.text) {  // a longer version of the same message
+    S.expl.delete(line.id);
+    S.explErr.delete(line.id);
+    S.detailLoaded.delete(line.id);
+  }
+  S.lines.set(line.id, line);
+  if (!existing) S.order.push(line.id);
+}
+
+// --- live events ------------------------------------------------------------------------
+function connectEvents() {
+  const es = new EventSource("/api/events");
+  es.onmessage = (msg) => {
+    const ev = JSON.parse(msg.data);
+    if (ev.type === "hook") {
+      $("#hook-dot").classList.toggle("on", ev.connected);
+      $("#hook-text").textContent = ev.connected ? ev.message : `${ev.message} — run vnhook-inject`;
+    } else if (ev.type === "line") {
+      upsertLine(ev.line);
+      renderHistory();
+      if (S.follow || S.cur == null) show(ev.line.id, { follow: true });
+      else if (ev.line.id === S.cur) renderCurrent();
+    } else if (ev.type === "explain") {
+      if (ev.status === "pending") S.pending.add(ev.line_id);
+      else {
+        S.pending.delete(ev.line_id);
+        if (ev.status === "done") { S.expl.set(ev.line_id, ev.result); S.explErr.delete(ev.line_id); }
+        else S.explErr.set(ev.line_id, ev.error);
+      }
+      if (ev.line_id === S.cur) renderExplanation();
+      renderHistoryMarks();
+    } else if (ev.type === "known") {
+      applyKnown(ev.lemmas, ev.known);
+    } else if (ev.type === "deck") {
+      loadDeck();
+    }
+  };
+  es.onerror = () => {
+    $("#hook-dot").classList.remove("on");
+    $("#hook-text").textContent = "vnlearn server unreachable…";
+  };
+}
+
+// --- settings ------------------------------------------------------------------------------
+function fillSettings(s) {
+  const f = $("#settings-form");
+  for (const el of f.elements) {
+    if (!el.name || !(el.name in s)) continue;
+    if (el.type === "radio") el.checked = s[el.name] === el.value;
+    else if (el.type === "checkbox") el.checked = !!s[el.name];
+    else el.value = s[el.name];
+  }
+  showBackendFields(s.backend);
+  $("#opt-auto").checked = !!s.auto_explain;
+}
+
+function showBackendFields(backend) {
+  $$("#settings-form .grid[data-for]").forEach((g) => (g.hidden = g.dataset.for !== backend));
+}
+
+function readSettings() {
+  const out = {};
+  for (const el of $("#settings-form").elements) {
+    if (!el.name) continue;
+    if (el.type === "radio") { if (el.checked) out[el.name] = el.value; }
+    else if (el.type === "checkbox") out[el.name] = el.checked;
+    else out[el.name] = el.value;
+  }
+  return out;
+}
+
+async function saveSettings(changes) {
+  const r = await api("PUT", "/api/settings", changes);
+  S.settings = r.settings;
+  S.backendLabel = r.backend;
+  $("#backend-label").textContent = r.backend;
+  fillSettings(r.settings);
+  return r;
+}
+
+// --- wiring ---------------------------------------------------------------------------------
+function wire() {
+  $$(".tab").forEach((b) => (b.onclick = () => {
+    $$(".tab").forEach((t) => t.classList.toggle("active", t === b));
+    $$(".tab-page").forEach((p) => p.classList.toggle("active", p.id === `tab-${b.dataset.tab}`));
+    if (b.dataset.tab === "deck") loadDeck();
+  }));
+
+  $("#line-text").onclick = (e) => {
+    const el = e.target.closest(".w.c");
+    if (el) selectWord(+el.dataset.i);
+  };
+  $("#btn-explain").onclick = () => explain(false);
+  $("#btn-reexplain").onclick = () => explain(true);
+  $("#btn-prev").onclick = () => step(-1);
+  $("#btn-next").onclick = () => step(1);
+  $("#btn-live").onclick = () => { if (S.order.length) show(S.order[S.order.length - 1], { follow: true }); };
+  $("#btn-known-all").onclick = () => {
+    const line = S.lines.get(S.cur);
+    if (line) setKnown([...new Set(line.words.filter((w) => w.content).map((w) => w.lemma))], true);
+  };
+  const furi = $("#opt-furigana");
+  furi.checked = recall("furigana", "1") === "1";
+  furi.onchange = () => { store("furigana", furi.checked ? "1" : "0"); $("#line-text").classList.toggle("nofuri", !furi.checked); };
+  $("#opt-auto").onchange = (e) => saveSettings({ auto_explain: e.target.checked }).catch((err) => toast(err.message, true));
+
+  $("#explain-body").onclick = (e) => {
+    const b = e.target.closest("button[data-v]");
+    if (!b) return;
+    const v = S.expl.get(S.cur).vocabulary[+b.dataset.v];
+    addCard({ word: v.word, reading: v.reading, meaning: v.meaning, note: v.note }, b);
+  };
+  $("#history").onclick = (e) => {
+    const li = e.target.closest("li[data-id]");
+    if (li) show(+li.dataset.id, { follow: +li.dataset.id === S.order[S.order.length - 1] });
+  };
+  $("#ask-form").onsubmit = (e) => {
+    e.preventDefault();
+    const q = $("#ask-input").value.trim();
+    if (q) { $("#ask-input").value = ""; ask(q); }
+  };
+  $("#ask-input").onkeydown = (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) $("#ask-form").requestSubmit(); };
+  $("#btn-clear-chat").onclick = async () => {
+    if (S.cur == null) return;
+    await api("DELETE", `/api/lines/${S.cur}/chat`);
+    S.chat.set(S.cur, []);
+    renderChat();
+  };
+  $("#paste-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const text = $("#paste-text").value.trim();
+    if (!text) return;
+    S.follow = true;
+    await api("POST", "/api/lines", { text, name: $("#paste-name").value.trim() });
+    $("#paste-text").value = "";
+  };
+  $("#deck-body").onclick = async (e) => {
+    const b = e.target.closest("button[data-del]");
+    if (b) { await api("DELETE", `/api/deck/${b.dataset.del}`); loadDeck(); }
+  };
+
+  $("#settings-form").onchange = (e) => { if (e.target.name === "backend") showBackendFields(e.target.value); };
+  $("#settings-form").onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      await saveSettings(readSettings());
+      $("#save-result").textContent = "Saved.";
+      if (S.sel != null) selectWord(S.sel);  // re-render the dictionary panel
+    } catch (err) { $("#save-result").textContent = err.message; }
+  };
+  $("#btn-test").onclick = async () => {
+    const out = $("#test-result");
+    out.innerHTML = `<span class="spinner"></span>Saving and testing…`;
+    try {
+      await saveSettings(readSettings());
+      const r = await api("POST", "/api/backend/test");
+      out.textContent = `OK: 猫 = “${r.answer}” (${r.info})`;
+    } catch (err) {
+      out.innerHTML = `<span class="error">${esc(err.message)}</span>`;
+    }
+  };
+
+  document.addEventListener("keydown", (e) => {
+    if (e.target.closest("input, textarea, select") || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (!$("#tab-study").classList.contains("active")) return;
+    if (e.key === "ArrowLeft") step(-1);
+    else if (e.key === "ArrowRight") step(1);
+    else if (e.key === "e") explain(false);
+    else if (e.key === "l") $("#btn-live").click();
+    else if (e.key === "f") { furi.checked = !furi.checked; furi.onchange(); }
+  });
+}
+
+async function init() {
+  wire();
+  const st = await api("GET", "/api/state");
+  S.settings = st.settings;
+  S.backendLabel = st.backend;
+  $("#backend-label").textContent = st.backend;
+  fillSettings(st.settings);
+  const lines = await api("GET", "/api/lines?limit=200");
+  for (const l of lines) upsertLine(l);
+  renderHistory();
+  const linked = +(location.hash.match(/^#line=(\d+)$/) || [])[1];  // deep link: #line=<id>
+  if (S.lines.has(linked)) show(linked);
+  else if (S.order.length) show(S.order[S.order.length - 1], { follow: true });
+  connectEvents();
+  loadDeck();
+}
+
+init().catch((err) => toast(err.message, true));

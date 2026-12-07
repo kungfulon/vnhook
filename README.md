@@ -1,0 +1,291 @@
+# vnhook
+
+Text hook and live translator for **SiglusEngine** visual novels. A DLL loaded
+into the game captures every displayed line (with its speaker) and choice. A
+translator sends them to a local LLM, and the English appears **inside the game
+window**, drawn into the game's own Direct3D frames, just above the message box.
+
+```
+SiglusEngine.exe ── vnhook.dll ──TCP 127.0.0.1:47100──  vnhook-translate ──HTTP──  LM Studio
+   (hooks text,        │  JSON lines both ways            (prompt, context,        (any OpenAI-
+    draws overlay) ◀───┘                                    cache, glossary)        compatible server)
+```
+
+Built against SiglusEngine **1.1.141.3** (`anemoi`, Key/VISUAL ARTS). Other builds
+are located by byte signatures and may work. If they don't, `vnhook.log` says
+which hook failed.
+
+## Quick start (Windows)
+
+```
+cmake -S . -B build -A Win32
+cmake --build build --config Release
+cd build\bin\Release
+```
+
+1. Put your LM Studio API token on the `api_key =` line of `vnhook-translate.ini`,
+   or set `LM_API_TOKEN`. Leave it empty if LM Studio doesn't require auth.
+2. Start the game, then `vnhook-inject` (attaches to the running `SiglusEngine.exe`).
+3. Run `vnhook-translate`. Lines are translated as they appear. Press **F9** in
+   the game to hide or show the panel.
+
+The model and profile in `vnhook-translate.ini` default to
+`shisa-v2.1-unphi4-14b-i1` (see Model below) and `profiles/anemoi.ini`. Rebuilding refreshes
+`profiles/` but never overwrites your edited `.ini` files.
+
+## Components
+
+| Target | Platform | Purpose |
+|---|---|---|
+| `vnhook.dll` | Win32 x86 (Windows or Wine) | Hooks text, serves the feed, draws the in-game overlay |
+| `vnhook-inject.exe` | Win32 x86 (Windows or Wine) | Loads the DLL into a running or newly launched game |
+| `vnhook-translate` | Windows, Linux, macOS | Translates the feed with an OpenAI-compatible LLM |
+| `vnhook-client` | Windows, Linux, macOS | Prints the raw feed (optionally to a file / clipboard) |
+| `overlay-preview.exe` | Windows | Renders the overlay off-screen to a BMP, for style tweaks |
+| `learn/` (vnlearn) | Python, any OS | Japanese study companion: furigana, dictionary, AI grammar tutor (Claude Code, Codex or an API key), vocabulary deck. See [learn/README.md](learn/README.md) |
+
+```
+src/common/     portable C++17: UTF-16/8, JSON, HTTP/1.1, sockets, signature scan, config
+src/hook/       platform.h + platform_win32.cpp: the only OS interface of the hook
+                callhook.*      x86 call-site hooks (stubs emitted as bytes, no inline asm)
+                siglus.*        engine signatures and text/name/choice handlers
+                overlay.*       what the panel shows (portable model + style)
+                overlay_d3d9.cpp  Direct3D 9 Present hook + GDI text rasterizer
+                server.*, log.*, hook_main.*, dllmain.cpp
+src/translate/  profile, LLM client (streaming SSE), output clean-up, cache, translator main
+src/inject/     Win32 injector (CreateRemoteThread + LoadLibraryW)
+profiles/       per-game prompt + glossary (anemoi.ini)
+config/         default vnhook.ini / vnhook-translate.ini
+```
+
+## Translation
+
+`vnhook-translate` connects to the hook and, for each line:
+
+1. Looks it up in `cache/<title>.jsonl`. Re-reads, loaded saves and backlog
+   jumps then cost nothing.
+2. Otherwise it sends the system prompt, a few fixed example turns, the
+   previous 8 lines with their translations, and the new line, e.g.
+   `【六花】「明日は…」` or `【Narration】学校の…`.
+3. It streams the answer into the overlay as it's generated (about 0.5 s per
+   line with the 14B), cleans it up, and caches it.
+
+If you click on before a line is finished, the queued work is dropped and the
+running request is aborted, so skip mode never builds up a backlog. Speaker
+labels go through the profile's `[names]` glossary (六花 → Rikka). Unknown
+labels are translated once by the model and cached.
+
+### The system prompt
+
+`profiles/anemoi.ini` holds the prompt verbatim. Edit it freely.
+
+* **One line in, one line out.** Every input line has a 【speaker】 tag, with
+  `【Narration】` and `【Choice】` for non-dialogue. The model is told the tag
+  isn't part of the line, and to never continue the story or add "she said".
+  Untagged narration made the 8B model write whole paragraphs of its own.
+* **Format rules**: 「」→ "", 『』→ '', （）→ (), …… → ..., keep stutters, keep
+  honorifics and sibling terms (兄さん → Nii-san).
+* **No additions.** The setting is background knowledge, and omitted subjects
+  are inferred from context. An earlier version let the model insert "Masumi"
+  into lines.
+* **Setting and characters** come from VNDB, with spoiler-marked traits left
+  out. Speech styles are described in plain English. Notes like `uses "ore"`
+  leaked into translations as "(Ore)".
+* **Few-shot examples** (`[examples]`) are sent as real chat turns. A small
+  model follows them more reliably than rules.
+* **No stage directions.** Parentheses only where the Japanese has （）. The
+  8B model otherwise appends "(Mugi says)", "(sighs)" or "(polite form)".
+
+### Clean-up of model output
+
+The model still adds things now and then, so `src/translate/postprocess.cpp`
+removes additions by comparing the answer with the Japanese line:
+
+* For a pure 「…」 line, nothing may follow the closing quote, so `"Hmm..." (Mugi hums)`
+  becomes `"Hmm..."`.
+* When the Japanese has no parentheses, `(…)` asides are removed. A translation
+  that is entirely in parentheses is unwrapped instead.
+* Quotes around narration (Japanese without 「」) are removed.
+* `<think>` blocks, echoed 【speaker】 tags, `Name:` prefixes, trailing
+  `(or …)` / `(Note: …)` and anything after a newline are dropped. Single-line
+  sources are also sent with a `\n` stop sequence, so the model can't start a
+  second paragraph.
+
+Lines with no words (……, ！？, a blank) are converted directly and never sent
+to the model. Only cleaned text goes into the context history. This matters: a
+single "(Mugi says)" left in the history makes the model repeat the pattern on
+every following line. Cached entries are cleaned again when read back.
+
+On a 71-line scene, the model needed clean-up on 7 lines with the original
+prompt at temperature 0.3, and on 2 lines with the current prompt and
+sampling. Clean-up caught all of them.
+
+### Tuning
+
+```
+vnhook-translate --stdin --no-cache --verbose < lines.txt   # one 【tag】line per row, UTF-8
+```
+
+`--verbose` prints prompt/completion tokens, time to first token, total time,
+and the raw model output whenever clean-up changed it. Use it to try profile or
+sampling changes on a fixed scene.
+
+Default sampling (`vnhook-translate.ini`): `temperature = 0.1`, `top_p = 0.8`,
+`top_k = 20`. Higher temperatures produced more added notes.
+
+### Model
+
+The default is **Shisa V2.1 14B** (`shisa-ai/shisa-v2.1-unphi4-14b`, Phi-4
+based), using the imatrix IQ4_XS build from `mradermacher/shisa-v2.1-unphi4-14b-i1-GGUF`
+(8.0 GB). On a 179-line test scene it beat Shisa V2.1 8B (Q4_K_S):
+
+| | 8B Q4_K_S | 14B i1-IQ4_XS |
+|---|---|---|
+| Lines needing clean-up | 11 | 4 |
+| Average output | 16.7 tokens | 11.8 tokens |
+| First token / whole line | 132 / 460 ms | 177 / 509 ms |
+| VRAM (LM Studio) | 4.5 GB at 8k context | 7.4 GB at 4k context |
+
+The 14B fixed most of the 8B's misreadings: なめられている became "licking",
+not "made fun of", and 頭をさげられた became "being bowed to", not "my head was
+hanging". It also used furigana readings correctly. The 8B, over a long
+context, started listing alternative translations, which clean-up now removes.
+
+Load settings, with the game also using about 3.3 GB on a 12 GB card:
+
+```
+lms load shisa-v2.1-unphi4-14b-i1 --gpu max -c 4096 --parallel 1 --identifier shisa-v2.1-unphi4-14b-i1 -y
+# fallback: lms load shisa-v2.1-qwen3-8b --gpu max -c 8192 --parallel 1 --identifier shisa-v2.1-qwen3-8b -y
+```
+
+* `--parallel 1`: LM Studio's default of 4 slots can split the context between
+  requests. Each request is about 2k tokens (prompt, examples, 8 lines of
+  history), and superseded requests are aborted, so one slot gets all of it.
+* `-c 4096` for the 14B: 8k context would need 8.7 GiB and leave the game almost
+  no VRAM. 4k is about 0.6 GiB less, and 2k-token prompts fit easily.
+* No `--ttl`, so the model isn't unloaded during a long session. A model loaded
+  just-in-time by an API request uses the defaults set in LM Studio's model
+  settings instead, so set these there, or run the command before playing.
+
+LM Studio reuses the cached prompt prefix (system prompt and examples), so the
+first token arrives in under 0.2 s and a whole line takes about 0.5 s on an
+RTX 4070 Ti.
+
+Other options: `--model`, `--api`, `--profile`, `--context N`,
+`--temperature`/`--top-p`/`--top-k`/`--repeat-penalty`, `--out transcript.txt`,
+`--clipboard`, `--no-overlay`. Any OpenAI-compatible server works (llama.cpp,
+Ollama, vLLM), but only plain `http://`.
+
+## In-game overlay
+
+The hook finds the engine's `IDirect3DDevice9*` by signature and patches
+`Present` in the device's vtable. Before each frame is presented it draws one
+textured quad: the panel, rasterized with GDI (anti-aliased, premultiplied
+alpha) whenever the content changes. All device state is saved and restored
+around it. The panel is cleared when a new line appears, and fills in when that
+line's translation arrives. Translations for lines no longer on screen are
+ignored.
+
+Style is set in `vnhook.ini` next to the DLL (read at injection time):
+
+```
+overlay_font = Segoe UI
+overlay_font_size = 0.034   ; text height, fraction of screen height
+overlay_width = 0.78
+overlay_anchor = bottom     ; panel's bottom edge at overlay_y (or top edge with "top")
+overlay_y = 0.70            ; just above anemoi's message window
+overlay_opacity = 0.75
+overlay_toggle_key = F9     ; F1-F24, a letter/digit, 0x.., or none
+overlay = 1                 ; 0 disables the overlay entirely
+```
+
+`overlay-preview out.bmp --bg frame.raw 1440 810 --ini vnhook.ini` renders the
+overlay over a raw BGRA screenshot, so you can tune these without the game.
+
+## Wine
+
+* The hook and injector use only documented kernel32/user32/gdi32/ws2_32 calls
+  and the d3d9 COM interface. Wine implements these, and the overlay works with
+  both wined3d and DXVK. Run `wine vnhook-inject.exe` in the game's prefix, or
+  `wine vnhook-inject.exe --launch SiglusEngine.exe`.
+* `vnhook-translate` and `vnhook-client` build natively on Linux. Wine maps
+  Winsock to host sockets, so they reach the hook at `127.0.0.1:47100`, and LM
+  Studio / llama.cpp on the host directly.
+* Cross-compile the Windows parts with MinGW-w64:
+  `cmake -B build-win32 -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-i686.cmake`.
+* Install a font Wine can use for `overlay_font`, or set it to one you have
+  (e.g. `DejaVu Sans`). GDI substitutes a fallback otherwise.
+
+## Protocol (v2)
+
+Newline-delimited JSON (UTF-8) over TCP.
+
+Hook → clients:
+
+```json
+{"type":"hello","protocol":2,"engine":"SiglusEngine","module":"SiglusEngine.exe","hooks":["text@0x0105A643",...,"overlay"],"errors":[]}
+{"type":"text","seq":12,"scene":3,"line":1094,"name":"六花","text":"「明日はさっそく行ってみようと思います」"}
+{"type":"choice","seq":13,"index":0,"text":"..."}
+```
+
+Client → hook (shown in the overlay if `seq` is still on screen):
+
+```json
+{"type":"translation","seq":12,"name":"Rikka","text":"\"I think I'll head there tomorrow.\"","done":true}
+```
+
+* `text` is a whole message. Lines the engine prints in pieces are joined, and
+  furigana appears inline after its base text: `速川麦《ティアーズブラッド》`.
+* `"update":true` marks a later, longer version of the previous message, e.g.
+  after an inline pause. It replaces that message rather than following it.
+* `name` is the speaker set just before the line, or `""` for narration.
+* `scene`/`line` identify the message (scene number and read-flag index) and
+  are stable across playthroughs. They are `-1` if unavailable.
+* `index` counts options within one choice menu.
+* A client that connects mid-game first gets `hello`, then the last `text` line.
+
+## How the text hook works
+
+Found by static analysis of `SiglusEngine.exe` 1.1.141.3 (addresses for the
+unrelocated image at 0x400000):
+
+* `0x67E9C0` is the scene interpreter. Opcode `0x02` pushes string literals,
+  decoded from `Scene.pck` with `XOR 0x7087*index`. Opcode `0x31` (text) calls
+  the message window's `print` (`0x65A5B0`), and `0x32` (name) calls
+  `set_name` (`0x659EF0`). `mwnd.*` script commands reach the same methods.
+* Both pass their `std::wstring` to `0x659A80`, which expands name variables
+  such as `＊Ａ` in place (thiscall, `ECX = std::wstring*`, no stack
+  arguments). The selection builders (`0x65B4A0` for `sel`, `0x65B990` for
+  `selbtn`) run each option through it too.
+* The message window's `ruby` command (case 12 of its command handler,
+  `0x553E80`) runs the reading through the same routine when it opens a
+  furigana span (`0x554687`). A furigana line is printed as
+  `print("愛に…男、")`, `ruby("ティアーズブラッド")`, `print("速川麦")`,
+  `ruby()`.
+* vnhook retargets those five `call 0x659A80` instructions to a generated stub:
+  `push ecx / call original / pop ecx / pushfd / pushad / call handler / popad /
+  popfd / ret`. The handler reads the MSVC `std::wstring` (16-byte SSO buffer,
+  size, capacity) after expansion.
+* The text signature also yields the global holding the scene number (`+0x340`)
+  and read-flag line (`+0x344`). Next to it, `print` appends every piece to the
+  message-so-far buffer (`+0x2FC`), which the message window clears on a new
+  page. `MessageAssembler` (`src/hook/message.*`) compares that buffer with its
+  own copy to tell a continuation from a new message, attaches readings, and
+  publishes a message once it has been unchanged for 40 ms. The window procedure's `Present` call yields
+  the device global (`0x4E2A090`) for the overlay.
+
+Every hooked call must resolve to the same expand routine inside the game
+image. This guards against false matches and double injection. To support
+another build, find the `0x31`/`0x32` cases in the interpreter (search for the
+`imul …, 7087h` string decoder) and update the patterns in
+`src/hook/siglus.cpp`.
+
+## Limitations
+
+* Text drawn other ways (images, movies, custom object strings) isn't captured.
+* The DLL stays loaded until the game exits. Restart the game to load a new
+  build.
+* Even the 14B misreads some lines: puns (馬だけに), insults with imagery
+  (トナカイ野郎, "reindeer jerk"), and some omitted subjects (先に行っているわ is
+  "I'll go on ahead"). Clean-up can't fix those. Delete `cache/anemoi.jsonl`
+  to have lines translated again after changing the model or profile.

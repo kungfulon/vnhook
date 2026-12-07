@@ -1,0 +1,10 @@
+# vnlearn runtime
+fugashi>=1.5,<2          # MeCab tokenizer
+unidic-lite>=1.0.8       # UniDic dictionary for MeCab
+fastapi>=0.165
+uvicorn[standard]>=0.56
+httpx>=0.29              # OpenAI-compatible backend
+anthropic>=2.17          # Anthropic API backend
+
+# tests
+pytest>=9

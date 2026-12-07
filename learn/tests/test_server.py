@@ -1,0 +1,157 @@
+import asyncio
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from vnlearn import config
+from vnlearn.dictionary import Dictionary
+from vnlearn.feed import run_feed
+from vnlearn.hanviet import HanViet
+from vnlearn.llm import LLMResult
+from vnlearn.nlp import Analyzer
+from vnlearn.server import create_app
+from vnlearn.store import Store
+
+DB = Path(__file__).resolve().parent.parent / "data" / "jmdict.db"
+KDB = DB.with_name("kanji.db")
+
+
+class FakeBackend:
+    label = "Fake"
+
+    def __init__(self):
+        self.calls = []
+
+    async def complete(self, system, prompt, schema=None):
+        self.calls.append((system, prompt, schema))
+        if schema is None:
+            return LLMResult("Because **は** marks the topic.", "Fake · 0.1 s")
+        props = schema["properties"]
+        if "translation" in props:
+            return LLMResult({"translation": "Good morning.", "literal": "early", "breakdown": [], "grammar": [],
+                              "vocabulary": [{"word": "お早う", "reading": "おはよう", "meaning": "good morning", "note": ""}],
+                              "nuance": ""}, "Fake · 0.1 s")
+        if "meaning_here" in props:
+            return LLMResult({"meaning_here": "town", "explanation": "", "examples": [], "related": []}, "Fake")
+        return LLMResult({"meaning": "cat"}, "Fake")
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    backend = FakeBackend()
+    settings = config.Settings()
+    app = create_app(settings=settings, store=Store(tmp_path / "v.db"),
+                     analyzer=Analyzer(Dictionary(DB) if DB.exists() else None, HanViet(KDB) if KDB.exists() else None),
+                     backend_factory=lambda: backend, start_feed=False)
+    with TestClient(app) as client:
+        yield client, app, backend, settings
+
+
+def feed(client, app, event):
+    client.portal.call(app.state.on_event, event)
+
+
+def test_feed_lines_updates_and_replay(env):
+    client, app, _, _ = env
+    feed(client, app, {"type": "hello", "module": "SiglusEngine.exe"})
+    feed(client, app, {"type": "text", "seq": 1, "name": "六花", "text": "おはようございます"})
+    feed(client, app, {"type": "text", "seq": 2, "name": "", "text": "愛に敗れた"})
+    feed(client, app, {"type": "text", "seq": 3, "name": "", "text": "愛に敗れた男、速川麦《ティアーズブラッド》", "update": True})
+    feed(client, app, {"type": "text", "seq": 4, "name": "", "text": "愛に敗れた男、速川麦《ティアーズブラッド》"})  # replay
+    feed(client, app, {"type": "choice", "seq": 5, "index": 0, "text": "家に帰る"})
+    lines = client.get("/api/lines").json()
+    assert [l["kind"] for l in lines] == ["text", "text", "choice"]
+    second = lines[1]
+    assert second["plain"] == "愛に敗れた男、速川麦"
+    assert second["ruby"] == [{"start": 7, "end": 10, "reading": "ティアーズブラッド"}]
+    assert all("known" in w for w in second["words"])
+    assert client.get("/api/state").json()["hook"]["message"] == "connected to SiglusEngine.exe"
+
+
+def test_explain_is_cached_and_uses_context(env):
+    client, app, backend, _ = env
+    feed(client, app, {"type": "text", "name": "麦", "text": "よかったな"})
+    feed(client, app, {"type": "text", "name": "六花", "text": "おはようございます"})
+    line_id = client.get("/api/lines").json()[-1]["id"]
+    r = client.post(f"/api/lines/{line_id}/explain", json={}).json()
+    assert r["translation"] == "Good morning." and r["_cached"] is False
+    system, prompt, schema = backend.calls[-1]
+    assert "【麦】 よかったな" in prompt and "【六花】 おはようございます" in prompt and "JLPT N4" in system
+    r = client.post(f"/api/lines/{line_id}/explain", json={}).json()
+    assert r["_cached"] is True and len(backend.calls) == 1
+    detail = client.get(f"/api/lines/{line_id}").json()
+    assert detail["explanation"]["translation"] == "Good morning." and detail["explained"] is True
+    client.post(f"/api/lines/{line_id}/explain", json={"force": True})
+    assert len(backend.calls) == 2
+
+
+def test_word_ask_known_deck(env):
+    client, app, backend, _ = env
+    feed(client, app, {"type": "text", "name": "", "text": "町の学童保育所"})
+    line = client.get("/api/lines").json()[-1]
+    assert client.post(f"/api/lines/{line['id']}/word", json={"index": 0}).json()["meaning_here"] == "town"
+    assert client.post(f"/api/lines/{line['id']}/word", json={"index": 99}).status_code == 400
+    ans = client.post(f"/api/lines/{line['id']}/ask", json={"question": "why の?"}).json()
+    assert "topic" in ans["answer"]
+    client.post(f"/api/lines/{line['id']}/ask", json={"question": "and here?"})
+    assert "Learner: why の?" in backend.calls[-1][1]  # earlier turns are in the prompt
+    assert len(client.get(f"/api/lines/{line['id']}").json()["chat"]) == 4
+
+    client.post("/api/known", json={"lemmas": ["町"], "known": True})
+    words = client.get("/api/lines").json()[-1]["words"]
+    assert next(w for w in words if w["surface"] == "町")["known"] is True
+
+    client.post("/api/deck", json={"word": "町", "reading": "まち", "meaning": "town", "sentence": "町の学童保育所"})
+    assert len(client.get("/api/deck").json()) == 1
+    tsv = client.get("/api/deck/export").text
+    assert tsv.startswith("町\tまち\ttown\t<b>町</b>の学童保育所")
+
+
+def test_settings_mask_secrets_and_validate(env):
+    client, _, _, settings = env
+    r = client.put("/api/settings", json={"backend": "openai", "openai_api_key": "sk-1234567890abcd"}).json()
+    assert settings.openai_api_key == "sk-1234567890abcd"
+    assert r["settings"]["openai_api_key"].endswith("abcd") and "1234" not in r["settings"]["openai_api_key"]
+    client.put("/api/settings", json={"openai_api_key": r["settings"]["openai_api_key"]})  # masked: unchanged
+    assert settings.openai_api_key == "sk-1234567890abcd"
+    assert client.put("/api/settings", json={"backend": "nope"}).status_code == 400
+    assert client.post("/api/backend/test").json()["answer"] == "cat"
+
+
+def test_feed_reconnects_and_reports_status():
+    events, statuses = [], []
+
+    async def main():
+        async def serve(reader, writer):
+            writer.write(b'{"type":"hello","module":"X"}\nnot json\n{"type":"text","text":"A"}\n')
+            await writer.drain()
+            writer.close()
+
+        server = await asyncio.start_server(serve, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+
+        async def on_event(e):
+            events.append(e)
+
+        async def on_status(ok, msg):
+            statuses.append(ok)
+
+        task = asyncio.create_task(run_feed(lambda: ("127.0.0.1", port), on_event, on_status, retry_s=0.05))
+        while len(events) < 4:
+            await asyncio.sleep(0.01)
+        task.cancel()
+        server.close()
+
+    asyncio.run(main())
+    assert [e["type"] for e in events[:2]] == ["hello", "text"]
+    assert statuses[:2] == [True, False]  # disconnect after each session, then reconnect
+
+
+@pytest.mark.skipif(not (DB.exists() and KDB.exists()), reason="dictionaries not built")
+def test_dictionary_api_includes_hanviet(env):
+    client, _, _, _ = env
+    entries = client.get("/api/dict", params={"lemma": "危険", "reading": "きけん"}).json()
+    assert entries[0]["hanviet"]["text"] == "nguy hiểm"
+    assert client.get("/api/settings").json()["show_hanviet"] is True

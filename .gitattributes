@@ -1,0 +1,6 @@
+# Normalise line endings in the repository; check out with the platform's.
+* text=auto
+
+# Scripts that need a specific ending regardless of platform.
+*.sh  text eol=lf
+*.cmd text eol=crlf

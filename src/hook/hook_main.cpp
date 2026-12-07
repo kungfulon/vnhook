@@ -1,0 +1,80 @@
+#include "hook_main.h"
+
+#include "../common/config.h"
+#include "../common/json.h"
+#include "log.h"
+#include "overlay.h"
+#include "overlay_renderer.h"
+#include "platform.h"
+#include "server.h"
+#include "siglus.h"
+
+namespace vnhook {
+
+namespace {
+
+std::string json_array(const std::vector<std::string>& items) {
+    std::string out = "[";
+    for (size_t i = 0; i < items.size(); ++i) {
+        if (i) out += ',';
+        json_escape(out, items[i]);
+    }
+    return out + "]";
+}
+
+// {"type":"translation","seq":N,"name":"...","text":"..."} from a translator.
+void on_client_message(const std::string& line) {
+    Json msg;
+    if (!json_parse(line, msg) || msg.get_string("type") != "translation") return;
+    overlay_model().on_translation(static_cast<int64_t>(msg.get_number("seq", -1)), msg.get_string("name"),
+                                   msg.get_string("text"));
+}
+
+} // namespace
+
+void hook_main() {
+    const std::string dir = plat::self_dir();
+    const std::string module = plat::main_module_name();
+    log_open(dir + "vnhook.log");
+    log_line("loaded into " + module);
+
+    // vnhook.ini next to the DLL, overridden by environment variables.
+    auto cfg = read_config_file(dir + "vnhook.ini");
+    std::string host = cfg.count("host") ? cfg["host"] : kDefaultHost;
+    uint16_t port = parse_port(cfg["port"], kDefaultPort);
+    std::string env_host = plat::get_env("VNHOOK_HOST");
+    if (!env_host.empty()) host = env_host;
+    port = parse_port(plat::get_env("VNHOOK_PORT"), port);
+    const OverlayStyle style =
+        parse_overlay_style(cfg["overlay"], cfg["overlay_font"], cfg["overlay_font_size"], cfg["overlay_width"],
+                            cfg["overlay_anchor"], cfg["overlay_y"], cfg["overlay_opacity"], cfg["overlay_toggle_key"]);
+
+    // Leaked on purpose: hooks may fire until the process exits.
+    auto* out = new Broadcaster();
+    InstallReport rep = install_siglus_hooks(*out);
+    if (style.enabled && rep.d3d_device_slot) {
+        std::string err;
+        if (start_overlay_renderer(rep.d3d_device_slot, style, err)) {
+            rep.installed.push_back("overlay");
+        } else {
+            rep.errors.push_back("overlay: " + err);
+        }
+    }
+    for (const auto& h : rep.installed) log_line("hooked " + h);
+    for (const auto& e : rep.errors) log_line("error: " + e);
+
+    out->set_hello(JsonObjectWriter()
+                       .str("type", "hello")
+                       .num("protocol", kProtocolVersion)
+                       .str("engine", "SiglusEngine")
+                       .str("module", module)
+                       .raw("hooks", json_array(rep.installed))
+                       .raw("errors", json_array(rep.errors))
+                       .line());
+    out->set_message_handler(on_client_message);
+
+    std::string err;
+    if (!out->serve(host, port, err)) log_line("server stopped: " + err);
+}
+
+} // namespace vnhook

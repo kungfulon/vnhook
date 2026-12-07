@@ -1,0 +1,12 @@
+/build*/
+/out/
+/.vs/
+
+# Saved web pages used as research material (third-party content).
+*.mhtml
+
+# vnlearn
+/learn/.venv/
+/learn/data/
+__pycache__/
+.pytest_cache/

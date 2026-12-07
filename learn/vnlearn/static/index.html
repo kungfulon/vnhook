@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>vnlearn</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23e8b04b'/><text x='16' y='23' font-size='19' text-anchor='middle' fill='%23161a22' font-family='sans-serif'>学</text></svg>">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo">学</span> vnlearn</div>
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="study">Study</button>
+    <button class="tab" data-tab="deck">Deck <span id="deck-count" class="count"></span></button>
+    <button class="tab" data-tab="settings">Settings</button>
+  </nav>
+  <div class="status">
+    <span id="hook-dot" class="dot"></span><span id="hook-text">connecting…</span>
+    <span class="sep">·</span><span id="backend-label" class="muted"></span>
+  </div>
+</header>
+
+<main>
+  <!-- STUDY ----------------------------------------------------------------->
+  <section id="tab-study" class="tab-page active">
+    <div class="study">
+      <div class="col-main">
+        <article class="card line-card">
+          <div class="line-meta">
+            <span id="line-speaker" class="speaker"></span>
+            <span id="line-where" class="muted small"></span>
+            <span class="spacer"></span>
+            <label class="toggle" title="Show furigana (F)"><input type="checkbox" id="opt-furigana" checked> Furigana</label>
+            <button id="btn-live" class="pill" title="Follow the game (L)">● Live</button>
+          </div>
+          <div id="line-text" class="jp line-text"><span class="placeholder">Waiting for the game… start vnhook-inject, or paste a line below.</span></div>
+          <div class="line-actions">
+            <button id="btn-prev" class="icon" title="Previous line (←)">‹</button>
+            <button id="btn-next" class="icon" title="Next line (→)">›</button>
+            <button id="btn-explain" class="primary" title="Explain this line (E)">Explain line</button>
+            <button id="btn-known-all" class="ghost" title="Mark every word in this line as known">Mark words known</button>
+            <span class="spacer"></span>
+            <label class="toggle" title="Explain every new line automatically"><input type="checkbox" id="opt-auto"> Auto-explain</label>
+          </div>
+        </article>
+
+        <article class="card" id="explain-card" hidden>
+          <div id="explain-body"></div>
+          <div class="card-foot"><span id="explain-info" class="muted small"></span>
+            <button id="btn-reexplain" class="link small">Regenerate</button></div>
+        </article>
+
+        <article class="card ask-card">
+          <h3>Ask about this line</h3>
+          <div id="chat" class="chat"></div>
+          <form id="ask-form" class="ask-form">
+            <textarea id="ask-input" rows="2" placeholder="e.g. Why is は used here instead of が?  (Ctrl+Enter to send)"></textarea>
+            <div class="ask-row">
+              <button type="submit" class="primary">Ask</button>
+              <button type="button" id="btn-clear-chat" class="link small">Clear</button>
+            </div>
+          </form>
+        </article>
+
+        <details class="card paste-card">
+          <summary>Paste a line manually</summary>
+          <form id="paste-form" class="paste-form">
+            <input id="paste-name" placeholder="Speaker (optional)">
+            <input id="paste-text" placeholder="Japanese text">
+            <button class="ghost">Add</button>
+          </form>
+        </details>
+      </div>
+
+      <aside class="col-side">
+        <article class="card word-card">
+          <div id="word-empty" class="placeholder">Click a word to look it up.</div>
+          <div id="word-body" hidden></div>
+        </article>
+        <article class="card history-card">
+          <h3>History</h3>
+          <ol id="history" class="history"></ol>
+        </article>
+      </aside>
+    </div>
+  </section>
+
+  <!-- DECK ------------------------------------------------------------------->
+  <section id="tab-deck" class="tab-page">
+    <article class="card">
+      <div class="deck-head">
+        <h3>Vocabulary deck</h3>
+        <span class="spacer"></span>
+        <a class="primary button" href="/api/deck/export" download>Export for Anki (.tsv)</a>
+      </div>
+      <p class="muted small">Columns: word · reading · meaning · sentence (word in bold) · sentence translation · note.
+        In Anki: File → Import, field separator Tab, allow HTML.</p>
+      <table class="deck">
+        <thead><tr><th>Word</th><th>Meaning</th><th>Sentence</th><th></th></tr></thead>
+        <tbody id="deck-body"></tbody>
+      </table>
+      <p id="deck-empty" class="placeholder">No cards yet: use “+ Deck” on a word or in an explanation.</p>
+    </article>
+  </section>
+
+  <!-- SETTINGS ----------------------------------------------------------------->
+  <section id="tab-settings" class="tab-page">
+    <form id="settings-form" class="card settings">
+      <h3>AI backend</h3>
+      <div class="backend-choice">
+        <label><input type="radio" name="backend" value="claude-code"> <b>Claude Code</b><span>uses your Claude login (<code>claude -p</code>)</span></label>
+        <label><input type="radio" name="backend" value="codex"> <b>Codex</b><span>uses your ChatGPT/Codex login (<code>codex exec</code>)</span></label>
+        <label><input type="radio" name="backend" value="anthropic"> <b>Anthropic API</b><span>Claude with an API key</span></label>
+        <label><input type="radio" name="backend" value="openai"> <b>OpenAI-compatible API</b><span>OpenAI, OpenRouter, LM Studio, Ollama…</span></label>
+      </div>
+      <div class="grid" data-for="claude-code">
+        <label>Model <input name="claude_model" placeholder="sonnet, opus, haiku or a full id"></label>
+      </div>
+      <div class="grid" data-for="codex">
+        <label>Model <input name="codex_model" placeholder="empty = Codex default"></label>
+      </div>
+      <div class="grid" data-for="anthropic">
+        <label>Model <input name="anthropic_model"></label>
+        <label>Effort <select name="anthropic_effort"><option>low</option><option>medium</option><option>high</option><option>xhigh</option><option>max</option></select></label>
+        <label class="wide">API key <input name="anthropic_api_key" type="password" autocomplete="off" placeholder="empty = $ANTHROPIC_API_KEY or `ant auth login`"></label>
+      </div>
+      <div class="grid" data-for="openai">
+        <label class="wide">Base URL <input name="openai_base_url"></label>
+        <label>Model <input name="openai_model"></label>
+        <label>API key <input name="openai_api_key" type="password" autocomplete="off" placeholder="empty = $OPENAI_API_KEY"></label>
+      </div>
+      <div class="row"><button type="button" id="btn-test" class="ghost">Test backend</button><span id="test-result" class="muted small"></span></div>
+
+      <h3>Dictionary</h3>
+      <div class="grid">
+        <label class="check wide"><input type="checkbox" name="show_hanviet"> Show Sino-Vietnamese (Hán Việt) readings for words with kanji</label>
+      </div>
+
+      <h3>Tutoring</h3>
+      <div class="grid">
+        <label>Your level <input name="learner_level" placeholder="e.g. JLPT N4"></label>
+        <label>Explain in <input name="explain_language"></label>
+        <label>Context lines <input name="context_lines" type="number" min="0" max="20"></label>
+        <label>Timeout (s) <input name="timeout_s" type="number" min="10" max="900"></label>
+        <label class="check"><input type="checkbox" name="auto_explain"> Explain every new line automatically</label>
+        <label class="wide">Game <input name="game_title"></label>
+        <label class="wide">Game notes for the tutor <textarea name="game_notes" rows="3"></textarea></label>
+      </div>
+
+      <h3>Game connection</h3>
+      <div class="grid">
+        <label>Hook host <input name="hook_host"></label>
+        <label>Hook port <input name="hook_port" type="number"></label>
+      </div>
+      <div class="row"><button class="primary">Save settings</button><span id="save-result" class="muted small"></span></div>
+    </form>
+  </section>
+</main>
+
+<div id="toast" class="toast" hidden></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
