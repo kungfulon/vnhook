@@ -64,7 +64,10 @@ def main(argv: list[str] | None = None) -> int:
     print(f"vnlearn on {url}")
     if args.open:
         webbrowser.open(url)
-    uvicorn.run(create_app(), host=args.host, port=args.port, log_level="warning")
+    # The page's /api/events stream never ends on its own, so without a
+    # timeout a graceful shutdown (SIGTERM, first Ctrl-C) waits forever
+    # while a browser tab is open.
+    uvicorn.run(create_app(), host=args.host, port=args.port, log_level="warning", timeout_graceful_shutdown=2)
     return 0
 
 
