@@ -1,5 +1,12 @@
 // OpenAI-compatible chat completions client (LM Studio, llama.cpp server,
-// Ollama, vLLM, ...), streaming over server-sent events.
+// Ollama, vLLM, OpenAI, OpenRouter, ...), streaming over server-sent events.
+//
+// Servers differ in which request fields they accept: OpenAI's reasoning
+// models (gpt-5.x, o-series) reject max_tokens, stop and sometimes
+// temperature / top_p, and llama.cpp extensions such as top_k are unknown to
+// OpenAI. When a server rejects a field with HTTP 400, the client adjusts the
+// request (drops the field, or switches to the value or field the error
+// suggests), retries, and remembers the adjustment for that endpoint + model.
 #pragma once
 
 #include <functional>
@@ -18,8 +25,14 @@ struct LlmSettings {
     double top_p = 0.8;
     int top_k = 20;                 // 0: server default (not sent)
     double repeat_penalty = 0;      // 0: server default (not sent)
-    int max_tokens = 400;
+    int max_tokens = 400;           // visible output; sent as max_completion_tokens where required
     std::vector<std::string> stop;  // generation stops before any of these
+    // Reasoning models: "none", "minimal", "low", ... (empty: not sent, server
+    // default). A value the model rejects is replaced by the lowest it accepts.
+    std::string reasoning_effort;
+    // Extra completion tokens allowed for hidden reasoning, added to max_tokens
+    // when a reasoning model may reason (effort not "none" / "minimal").
+    int reasoning_budget = 2048;
     int timeout_ms = 120000;
 };
 
@@ -33,7 +46,11 @@ struct LlmStats {
     int completion_tokens = -1;
     int first_token_ms = -1;
     int total_ms = 0;
+    std::string adjustments;     // request changes learned from server errors during this call
 };
+
+// Forgets all learned request adjustments (tests).
+void llm_reset_adjustments();
 
 // Runs one completion. `on_text` receives the accumulated raw output after
 // every streamed chunk. Returns false with `err` set on failure; err is

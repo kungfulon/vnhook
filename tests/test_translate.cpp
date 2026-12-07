@@ -139,8 +139,218 @@ TEST(http_url_parsing) {
     CHECK(parse_http_url("http://127.0.0.1:1234/v1", u, err) && u.host == "127.0.0.1" && u.port == 1234 && u.path == "/v1");
     CHECK(parse_http_url("http://localhost", u, err) && u.port == 80 && u.path == "/");
     CHECK(parse_http_url("http://[::1]:8080/x", u, err) && u.host == "::1" && u.port == 8080);
-    CHECK(!parse_http_url("https://example.com", u, err));
+    CHECK(!u.tls);
+    CHECK(parse_http_url("https://api.openai.com/v1", u, err) && u.tls && u.host == "api.openai.com" &&
+          u.port == 443 && u.path == "/v1");
+    CHECK(format_http_url(u) == "https://api.openai.com:443/v1");
+    CHECK(parse_http_url("https://[::1]:8443", u, err) && u.tls && u.port == 8443 && u.path == "/");
+    CHECK(format_http_url(u) == "https://[::1]:8443/");
+    CHECK(!parse_http_url("ftp://example.com", u, err));
     CHECK(!parse_http_url("http://host:99999/", u, err));
+}
+
+namespace {
+
+// Serves one scripted HTTP response per connection, recording each request body.
+struct ScriptedServer {
+    net::Socket listener = net::kInvalid;
+    std::vector<std::string> bodies;
+    std::thread thread;
+
+    bool start(uint16_t port, std::vector<std::string> responses) {
+        std::string err;
+        listener = net::listen_tcp("127.0.0.1", port, err);
+        if (listener == net::kInvalid) return false;
+        thread = std::thread([this, responses] {
+            for (const std::string& resp : responses) {
+                net::Socket c = net::accept_client(listener);
+                std::string request;
+                char buf[4096];
+                int n;
+                while ((n = net::recv_some(c, buf, sizeof(buf))) > 0) {
+                    request.append(buf, static_cast<size_t>(n));
+                    size_t end = request.find("\r\n\r\n");
+                    if (end == std::string::npos) continue;
+                    size_t cl = request.find("Content-Length: ");
+                    size_t len = cl == std::string::npos ? 0 : std::stoul(request.substr(cl + 16));
+                    if (request.size() >= end + 4 + len) {
+                        bodies.push_back(request.substr(end + 4));
+                        break;
+                    }
+                }
+                net::send_all(c, resp);
+                net::close_socket(c);
+            }
+        });
+        return true;
+    }
+    void stop() {
+        if (thread.joinable()) thread.join();
+        net::close_socket(listener);
+    }
+};
+
+std::string http_400(const std::string& param, const std::string& message) {
+    std::string body = "{\"error\":{\"message\":\"" + message + "\",\"type\":\"invalid_request_error\",\"param\":" +
+                       (param.empty() ? std::string("null") : "\"" + param + "\"") + ",\"code\":null}}";
+    return "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: " +
+           std::to_string(body.size()) + "\r\n\r\n" + body;
+}
+
+std::string http_sse(const std::string& content, const std::string& finish = "stop") {
+    std::string body = "data: {\"choices\":[{\"delta\":{\"content\":\"" + content +
+                       "\"},\"finish_reason\":\"" + finish + "\"}]}\n\ndata: [DONE]\n\n";
+    return "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n" + body;  // close-delimited
+}
+
+bool has(const std::string& s, const char* part) { return s.find(part) != std::string::npos; }
+
+} // namespace
+
+// An OpenAI reasoning model rejecting one field per request, as gpt-5-mini does.
+TEST(llm_chat_adapts_to_rejected_fields) {
+    CHECK(net::startup());
+    llm_reset_adjustments();
+    ScriptedServer srv;
+    const uint16_t port = 47198;
+    CHECK(srv.start(port, {
+        http_400("temperature", "Unsupported value: 'temperature' does not support 0.1 with this model. Only the default (1) value is supported."),
+        http_400("top_p", "Unsupported parameter: 'top_p' is not supported with this model."),
+        http_400("reasoning_effort", "Unsupported value: 'reasoning_effort' does not support 'none' with this model. Supported values are: 'minimal', 'low', 'medium', and 'high'."),
+        http_400("", "Unrecognized request argument supplied: top_k"),
+        http_sse("Look, Nii-san."),
+        http_sse("Again."),  // second call: goes straight through with what was learned
+    }));
+    LlmSettings s;
+    s.api_base = "http://127.0.0.1:" + std::to_string(port) + "/v1";
+    s.model = "gpt-5-mini";
+    s.reasoning_effort = "none";
+    s.stop = {"\n"};
+    std::string out, err;
+    LlmStats st;
+    const bool ok = llm_chat(s, {{"user", "hi"}}, nullptr, nullptr, out, err, &st);
+    std::string out2;
+    const bool ok2 = llm_chat(s, {{"user", "again"}}, nullptr, nullptr, out2, err);
+    srv.stop();
+
+    CHECK(ok && out == "Look, Nii-san.");
+    CHECK(ok2 && out2 == "Again.");
+    CHECK(srv.bodies.size() == 6);
+    if (srv.bodies.size() != 6) return;
+    // Known reasoning model: max_completion_tokens and no stop from the start.
+    CHECK(has(srv.bodies[0], "\"max_completion_tokens\":400") && !has(srv.bodies[0], "\"max_tokens\""));
+    CHECK(!has(srv.bodies[0], "\"stop\""));
+    CHECK(has(srv.bodies[0], "\"reasoning_effort\":\"none\""));
+    CHECK(!has(srv.bodies[1], "\"temperature\""));
+    CHECK(!has(srv.bodies[2], "\"top_p\""));
+    // "minimal" may reason a little: no extra reasoning budget needed, as with "none".
+    CHECK(has(srv.bodies[3], "\"reasoning_effort\":\"minimal\"") && has(srv.bodies[3], "\"max_completion_tokens\":400"));
+    CHECK(!has(srv.bodies[4], "\"top_k\""));
+    CHECK(srv.bodies[5] == srv.bodies[4].substr(0, srv.bodies[4].find("hi")) + "again" +
+                               srv.bodies[4].substr(srv.bodies[4].find("hi") + 2));
+    CHECK(st.adjustments == "temperature dropped, top_p dropped, reasoning_effort -> minimal, top_k dropped");
+}
+
+// A generic server that wants max_tokens renamed, and a reasoning model that
+// spends the whole limit on hidden reasoning.
+TEST(llm_chat_token_limit_handling) {
+    CHECK(net::startup());
+    llm_reset_adjustments();
+    ScriptedServer srv;
+    const uint16_t port = 47197;
+    CHECK(srv.start(port, {
+        http_400("max_tokens", "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead."),
+        http_sse("", "length"),
+    }));
+    LlmSettings s;
+    s.api_base = "http://127.0.0.1:" + std::to_string(port) + "/v1";
+    s.model = "some-reasoning-model";
+    s.max_tokens = 32;
+    s.reasoning_effort = "low";
+    s.reasoning_budget = 1000;
+    std::string out, err;
+    const bool ok = llm_chat(s, {{"user", "hi"}}, nullptr, nullptr, out, err);
+    srv.stop();
+
+    CHECK(!ok);
+    CHECK(has(err, "token limit"));
+    CHECK(srv.bodies.size() == 2);
+    if (srv.bodies.size() != 2) return;
+    CHECK(has(srv.bodies[0], "\"max_tokens\":32"));
+    // Switched field, plus room for reasoning since effort is "low".
+    CHECK(has(srv.bodies[1], "\"max_completion_tokens\":1032") && !has(srv.bodies[1], "\"max_tokens\""));
+}
+
+// A non-reasoning OpenAI model names every unknown field in one error (param null).
+TEST(llm_chat_drops_all_listed_unknown_fields) {
+    CHECK(net::startup());
+    llm_reset_adjustments();
+    ScriptedServer srv;
+    const uint16_t port = 47195;
+    CHECK(srv.start(port, {
+        http_400("", "Unrecognized request arguments supplied: reasoning_effort, top_k"),
+        http_sse("Get on."),
+    }));
+    LlmSettings s;
+    s.api_base = "http://127.0.0.1:" + std::to_string(port) + "/v1";
+    s.model = "gpt-4.1-mini";
+    s.reasoning_effort = "none";
+    std::string out, err;
+    LlmStats st;
+    const bool ok = llm_chat(s, {{"user", "hi"}}, nullptr, nullptr, out, err, &st);
+    srv.stop();
+    CHECK(ok && out == "Get on.");
+    CHECK(srv.bodies.size() == 2);
+    if (srv.bodies.size() != 2) return;
+    CHECK(has(srv.bodies[0], "\"max_tokens\":400") && has(srv.bodies[0], "\"top_k\":20"));
+    CHECK(!has(srv.bodies[1], "\"reasoning_effort\"") && !has(srv.bodies[1], "\"top_k\""));
+    CHECK(has(srv.bodies[1], "\"temperature\"") && has(srv.bodies[1], "\"max_tokens\":400"));
+    CHECK(st.adjustments == "reasoning_effort dropped, top_k dropped");
+}
+
+// Known OpenAI reasoning model names start with the fields they require.
+TEST(llm_chat_reasoning_model_names) {
+    CHECK(net::startup());
+    llm_reset_adjustments();
+    const std::vector<std::pair<std::string, bool>> models = {
+        {"gpt-6-luna", true}, {"gpt-6.2-sol", true}, {"openai/gpt-5.6-sol", true}, {"o3", true},
+        {"o4-mini", true},    {"gpt-4.1-mini", false}, {"gpt-4o", false},          {"omni-x", false},
+    };
+    ScriptedServer srv;
+    const uint16_t port = 47194;
+    CHECK(srv.start(port, std::vector<std::string>(models.size(), http_sse("ok"))));
+    for (const auto& m : models) {
+        LlmSettings s;
+        s.api_base = "http://127.0.0.1:" + std::to_string(port) + "/v1";
+        s.model = m.first;
+        s.stop = {"\n"};
+        std::string out, err;
+        CHECK(llm_chat(s, {{"user", "hi"}}, nullptr, nullptr, out, err));
+    }
+    srv.stop();
+    CHECK(srv.bodies.size() == models.size());
+    for (size_t i = 0; i < srv.bodies.size() && i < models.size(); ++i) {
+        const bool reasoning = models[i].second;
+        CHECK(has(srv.bodies[i], "\"max_completion_tokens\"") == reasoning);
+        CHECK(has(srv.bodies[i], "\"stop\"") == !reasoning);
+    }
+}
+
+// An error the client cannot fix is reported, not retried.
+TEST(llm_chat_reports_unfixable_errors) {
+    CHECK(net::startup());
+    llm_reset_adjustments();
+    ScriptedServer srv;
+    const uint16_t port = 47196;
+    CHECK(srv.start(port, {http_400("model", "The model 'nope' does not exist.")}));
+    LlmSettings s;
+    s.api_base = "http://127.0.0.1:" + std::to_string(port) + "/v1";
+    s.model = "nope";
+    std::string out, err;
+    CHECK(!llm_chat(s, {{"user", "hi"}}, nullptr, nullptr, out, err));
+    srv.stop();
+    CHECK(err == "HTTP 400: The model 'nope' does not exist.");
+    CHECK(srv.bodies.size() == 1);
 }
 
 // A fake OpenAI-compatible server streaming two chunks over chunked SSE.

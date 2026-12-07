@@ -27,7 +27,6 @@ endif()
 add_library(vnhook_common STATIC
   src/common/config.cpp
   src/common/console.cpp
-  src/common/http.cpp
   src/common/json.cpp
   src/common/net.cpp
   src/common/sigscan.cpp
@@ -46,11 +45,30 @@ add_executable(vnhook-client src/client/client.cpp)
 target_link_libraries(vnhook-client PRIVATE vnhook_common)
 
 add_library(vnhook_translate STATIC
+  src/common/http.cpp
   src/translate/cache.cpp
   src/translate/llm.cpp
   src/translate/postprocess.cpp
   src/translate/profile.cpp)
 target_link_libraries(vnhook_translate PUBLIC vnhook_common)
+
+# https:// for hosted APIs: WinHTTP on Windows (part of the OS), libcurl
+# elsewhere (in the macOS SDK; libcurl4-openssl-dev or similar on Linux).
+# Kept out of vnhook_common so the hook DLL never loads a TLS stack.
+if(WIN32)
+  target_sources(vnhook_translate PRIVATE src/common/https_winhttp.cpp)
+  target_link_libraries(vnhook_translate PUBLIC winhttp)
+else()
+  find_package(CURL)
+  if(CURL_FOUND)
+    target_sources(vnhook_translate PRIVATE src/common/https_curl.cpp)
+    target_link_libraries(vnhook_translate PUBLIC CURL::libcurl)
+  else()
+    message(WARNING "libcurl not found: vnhook-translate is built without https:// support "
+                    "(install the libcurl development package to enable it)")
+    target_sources(vnhook_translate PRIVATE src/common/https_unavailable.cpp)
+  endif()
+endif()
 
 add_executable(vnhook-translate src/translate/translate_main.cpp)
 target_link_libraries(vnhook-translate PRIVATE vnhook_translate)

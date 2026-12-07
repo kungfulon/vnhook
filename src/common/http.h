@@ -1,4 +1,8 @@
-// Minimal HTTP/1.1 client (plain http only) for talking to local LLM servers.
+// Minimal HTTP/1.1 client for talking to LLM servers.
+//
+// Plain http:// is handled here over our own sockets (local servers such as
+// LM Studio). https:// is handed to the platform's TLS stack: WinHTTP on
+// Windows, libcurl elsewhere (see https_backend.h).
 #pragma once
 
 #include <cstdint>
@@ -10,13 +14,20 @@
 namespace vnhook {
 
 struct HttpUrl {
+    bool tls = false;  // https://
     std::string host;
     uint16_t port = 80;
     std::string path;  // always starts with '/'
 };
 
-// Accepts "http://host[:port][/path]". https is rejected with an explanation.
+// Accepts "http://host[:port][/path]" and "https://host[:port][/path]".
 bool parse_http_url(const std::string& url, HttpUrl& out, std::string& err);
+
+// The URL as "scheme://host:port/path" (IPv6 hosts in brackets).
+std::string format_http_url(const HttpUrl& url);
+
+// Whether this build can make https:// requests.
+bool https_supported();
 
 struct HttpRequest {
     std::string method = "POST";

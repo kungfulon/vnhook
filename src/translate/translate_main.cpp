@@ -218,7 +218,11 @@ private:
         for (int attempt = 0; attempt < 2; ++attempt) {
             std::string err;
             LlmStats st;
-            if (!llm_chat(s, msgs, on_text, [&] { return queue_.stale(job); }, raw, err, &st)) {
+            const bool ok = llm_chat(s, msgs, on_text, [&] { return queue_.stale(job); }, raw, err, &st);
+            if (!st.adjustments.empty()) {
+                out_.write(std::string(kIndent) + "# adjusted request for " + s.model + ": " + st.adjustments + "\n");
+            }
+            if (!ok) {
                 if (err == "aborted") return false;
                 out_.write(std::string(kIndent) + "! translation failed: " + err + "\n");
                 send(job, name_en, "[translation failed: " + err + "]", true);
@@ -297,9 +301,12 @@ void usage() {
         "Settings come from vnhook-translate.ini next to the program (or --config FILE);\n"
         "command-line options override them.\n"
         "\n"
-        "  --api URL          OpenAI-compatible endpoint (default http://127.0.0.1:1234/v1)\n"
-        "  --model NAME       model id, e.g. shisa-v2.1-qwen3-8b\n"
+        "  --api URL          OpenAI-compatible endpoint, http:// or https://\n"
+        "                     (default http://127.0.0.1:1234/v1, e.g. https://api.openai.com/v1)\n"
+        "  --model NAME       model id, e.g. shisa-v2.1-qwen3-8b or gpt-5.4-mini\n"
         "  --api-key KEY      bearer token (default: $LM_API_TOKEN, then $OPENAI_API_KEY)\n"
+        "  --reasoning-effort E  reasoning models: none, minimal, low, ... (adjusted to what\n"
+        "                     the model accepts; also --reasoning-budget N, --max-tokens N)\n"
         "  --profile FILE     game profile with prompt and glossary (default: generic prompt)\n"
         "  --cache FILE       translation cache (default: cache/<title>.jsonl)\n"
         "  --context N        previous lines sent as context (default 8)\n"
@@ -338,6 +345,8 @@ void apply(Options& o, const std::string& k, const std::string& v, const std::st
     else if (k == "repeat_penalty") o.llm.repeat_penalty = std::atof(v.c_str());
     else if (k == "verbose") o.verbose = truthy(v);
     else if (k == "max_tokens") o.llm.max_tokens = std::atoi(v.c_str());
+    else if (k == "reasoning_effort") o.llm.reasoning_effort = v;
+    else if (k == "reasoning_budget") o.llm.reasoning_budget = std::atoi(v.c_str());
     else if (k == "host") o.host = v;
     else if (k == "port") o.port = parse_port(v, o.port);
     else if (k == "overlay") o.overlay = truthy(v);
@@ -368,7 +377,8 @@ bool parse_args(int argc, char** argv, Options& o, const std::string& exe_dir) {
             if (k == "config") continue;
             if (k != "api" && k != "model" && k != "api_key" && k != "profile" && k != "cache" && k != "out" &&
                 k != "context" && k != "temperature" && k != "top_p" && k != "top_k" && k != "repeat_penalty" &&
-                k != "host" && k != "port")
+                k != "max_tokens" && k != "reasoning_effort" && k != "reasoning_budget" && k != "host" &&
+                k != "port")
                 return false;
             apply(o, k, v, cwd);
         } else {

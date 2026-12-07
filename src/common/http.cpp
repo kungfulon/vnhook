@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstdlib>
 
+#include "https_backend.h"
 #include "net.h"
 
 namespace vnhook {
@@ -30,14 +31,14 @@ std::string trim(const std::string& s) {
 
 bool parse_http_url(const std::string& url, HttpUrl& out, std::string& err) {
     if (starts_with(url, "https://")) {
-        err = "https is not supported; use the server's plain http:// address";
+        out.tls = true;
+    } else if (starts_with(url, "http://")) {
+        out.tls = false;
+    } else {
+        err = "URL must start with http:// or https://";
         return false;
     }
-    if (!starts_with(url, "http://")) {
-        err = "URL must start with http://";
-        return false;
-    }
-    std::string rest = url.substr(7);
+    std::string rest = url.substr(out.tls ? 8 : 7);
     size_t slash = rest.find('/');
     std::string hostport = rest.substr(0, slash);
     out.path = slash == std::string::npos ? "/" : rest.substr(slash);
@@ -59,7 +60,7 @@ bool parse_http_url(const std::string& url, HttpUrl& out, std::string& err) {
         err = "URL has no host";
         return false;
     }
-    out.port = 80;
+    out.port = out.tls ? 443 : 80;
     if (!port.empty()) {
         char* end = nullptr;
         long p = std::strtol(port.c_str(), &end, 10);
@@ -72,11 +73,20 @@ bool parse_http_url(const std::string& url, HttpUrl& out, std::string& err) {
     return true;
 }
 
+std::string format_http_url(const HttpUrl& url) {
+    const bool ipv6 = url.host.find(':') != std::string::npos;
+    return std::string(url.tls ? "https://" : "http://") + (ipv6 ? "[" + url.host + "]" : url.host) + ":" +
+           std::to_string(url.port) + url.path;
+}
+
+bool https_supported() { return https_available(); }
+
 bool http_request(const HttpRequest& req, int& status,
                   const std::function<void(const char*, size_t)>& on_data,
                   const std::function<bool()>& should_abort, std::string& err) {
     using clock = std::chrono::steady_clock;
     status = 0;
+    if (req.url.tls) return https_request(req, status, on_data, should_abort, err);
     net::Socket s = net::connect_tcp(req.url.host, req.url.port, err);
     if (s == net::kInvalid) return false;
 

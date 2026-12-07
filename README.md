@@ -2,13 +2,14 @@
 
 Text hook and live translator for **SiglusEngine** visual novels. A DLL loaded
 into the game captures every displayed line (with its speaker) and choice. A
-translator sends them to a local LLM, and the English appears **inside the game
-window**, drawn into the game's own Direct3D frames, just above the message box.
+translator sends them to an LLM (local, or a hosted API such as OpenAI), and the
+English appears **inside the game window**, drawn into the game's own Direct3D
+frames, just above the message box.
 
 ```
-SiglusEngine.exe ── vnhook.dll ──TCP 127.0.0.1:47100──  vnhook-translate ──HTTP──  LM Studio
-   (hooks text,        │  JSON lines both ways            (prompt, context,        (any OpenAI-
-    draws overlay) ◀───┘                                    cache, glossary)        compatible server)
+SiglusEngine.exe ── vnhook.dll ──TCP 127.0.0.1:47100──  vnhook-translate ──HTTP(S)──  LM Studio
+   (hooks text,        │  JSON lines both ways            (prompt, context,          or any OpenAI-
+    draws overlay) ◀───┘                                    cache, glossary)          compatible API
 ```
 
 Built against SiglusEngine **1.1.141.3** (`anemoi`, Key/VISUAL ARTS). Other builds
@@ -25,6 +26,7 @@ cd build\bin\Release
 
 1. Put your LM Studio API token on the `api_key =` line of `vnhook-translate.ini`,
    or set `LM_API_TOKEN`. Leave it empty if LM Studio doesn't require auth.
+   For a hosted API instead, see [Hosted APIs](#hosted-apis-openai-and-others).
 2. Start the game, then `vnhook-inject` (attaches to the running `SiglusEngine.exe`).
 3. Run `vnhook-translate`. Lines are translated as they appear. Press **F9** in
    the game to hide or show the panel.
@@ -172,9 +174,50 @@ first token arrives in under 0.2 s and a whole line takes about 0.5 s on an
 RTX 4070 Ti.
 
 Other options: `--model`, `--api`, `--profile`, `--context N`,
-`--temperature`/`--top-p`/`--top-k`/`--repeat-penalty`, `--out transcript.txt`,
+`--temperature`/`--top-p`/`--top-k`/`--repeat-penalty`, `--max-tokens N`,
+`--reasoning-effort E`/`--reasoning-budget N`, `--out transcript.txt`,
 `--clipboard`, `--no-overlay`. Any OpenAI-compatible server works (llama.cpp,
-Ollama, vLLM), but only plain `http://`.
+Ollama, vLLM).
+
+### Hosted APIs (OpenAI and others)
+
+`api` may be an `https://` URL. TLS comes from the platform: WinHTTP on Windows
+(also under Wine), libcurl on macOS (in the SDK) and Linux (install the libcurl
+development package before building, or https:// reports that it is missing).
+The hook DLL never links either.
+
+```
+api = https://api.openai.com/v1
+model = gpt-5.4-mini
+api_key =                  ; or set OPENAI_API_KEY
+reasoning_effort = none
+```
+
+Servers accept different request fields. When one rejects a field with HTTP 400,
+the translator adjusts the request, retries, and remembers the change for that
+endpoint and model, printing it once:
+
+```
+# adjusted request for gpt-5-mini: top_k dropped, reasoning_effort -> minimal, temperature dropped, top_p dropped
+```
+
+So the same ini works across models. Measured with OpenAI in December 2026:
+
+| Model | Adjustments | Typical line |
+|---|---|---|
+| gpt-4.1-mini | `top_k`, `reasoning_effort` dropped (not a reasoning model) | 0.9–1.3 s |
+| gpt-5-mini | `top_k`, `temperature`, `top_p` dropped; effort `none` → `minimal` | 0.9–2.6 s |
+| gpt-5.1 … gpt-5.6 | `top_k` dropped | 0.8–1.6 s |
+| gpt-6-luna | `top_k` dropped | 1.0–1.4 s |
+
+* GPT-5 and later (gpt-5.x, gpt-6-luna, ...) and o-series models start with `max_completion_tokens` instead of
+  `max_tokens` and without `stop`, which they always reject.
+* `reasoning_effort` is the main latency setting for reasoning models. Without it
+  they reason by default (40–190 hidden tokens on a one-word line). A value a
+  model doesn't support is replaced by the lowest one it lists.
+* Hidden reasoning counts against the token limit, so when the effort isn't
+  `none`/`minimal`, `reasoning_budget` (default 2048) is added to `max_tokens`.
+  A reply cut off before any visible text reports which setting to change.
 
 ## In-game overlay
 
@@ -208,9 +251,10 @@ overlay over a raw BGRA screenshot, so you can tune these without the game.
   and the d3d9 COM interface. Wine implements these, and the overlay works with
   both wined3d and DXVK. Run `wine vnhook-inject.exe` in the game's prefix, or
   `wine vnhook-inject.exe --launch SiglusEngine.exe`.
-* `vnhook-translate` and `vnhook-client` build natively on Linux. Wine maps
-  Winsock to host sockets, so they reach the hook at `127.0.0.1:47100`, and LM
-  Studio / llama.cpp on the host directly.
+* `vnhook-translate` and `vnhook-client` build natively on Linux and macOS
+  (https:// needs libcurl; see Hosted APIs). Wine maps Winsock to host sockets,
+  so they reach the hook at `127.0.0.1:47100`, and LM Studio / llama.cpp on the
+  host directly.
 * Cross-compile the Windows parts with MinGW-w64:
   `cmake -B build-win32 -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-i686.cmake`.
 * Install a font Wine can use for `overlay_font`, or set it to one you have
