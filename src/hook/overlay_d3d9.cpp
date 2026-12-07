@@ -12,6 +12,7 @@
 #endif
 #include <windows.h>
 #include <d3d9.h>
+#include <mmsystem.h>  // timeBeginPeriod
 
 #include <algorithm>
 #include <atomic>
@@ -22,6 +23,7 @@
 #include <vector>
 
 #include "../common/utf.h"
+#include "frame_limit.h"
 #include "log.h"
 #include "platform.h"
 
@@ -60,6 +62,9 @@ PatchedTable g_tables[kMaxTables];
 std::atomic<int> g_table_count{0};
 
 void* const* g_slot = nullptr;
+bool g_draw_panel = true;
+// Only the game's render thread presents, so the pacer needs no locking.
+FramePacer g_pacer;
 
 class Renderer {
 public:
@@ -369,13 +374,25 @@ PresentFn original_present(IDirect3DDevice9* dev) {
     return nullptr;
 }
 
+// Waits `d`: sleeps most of it, then yields until the deadline, because a
+// plain sleep can overshoot by a millisecond or more.
+void wait_precisely(FramePacer::clock::duration d) {
+    using namespace std::chrono;
+    const auto deadline = FramePacer::clock::now() + d;
+    if (d > milliseconds(2)) std::this_thread::sleep_for(d - milliseconds(1));
+    while (FramePacer::clock::now() < deadline) std::this_thread::yield();
+}
+
 VNHOOK_ALIGN_STACK HRESULT STDMETHODCALLTYPE hooked_present(IDirect3DDevice9* dev, const RECT* src, const RECT* dst,
                                                             HWND wnd, const RGNDATA* dirty) {
     if (dev == *g_slot) {
-        try {
-            g_renderer->draw(dev);
-        } catch (...) {
+        if (g_draw_panel) {
+            try {
+                g_renderer->draw(dev);
+            } catch (...) {
+            }
         }
+        if (g_pacer.enabled()) wait_precisely(g_pacer.before_present(FramePacer::clock::now()));
     }
     PresentFn orig = original_present(dev);
     return orig ? orig(dev, src, dst, wnd, dirty) : D3DERR_INVALIDCALL;
@@ -408,12 +425,17 @@ void attach_loop() {
 
 } // namespace
 
-bool start_overlay_renderer(void* const* device_slot, const OverlayStyle& style, std::string& err) {
+bool start_overlay_renderer(void* const* device_slot, const OverlayStyle& style, int frame_limit, std::string& err) {
     if (!device_slot) {
         err = "no Direct3D device location";
         return false;
     }
     g_slot = device_slot;
+    g_draw_panel = style.enabled;
+    g_pacer = FramePacer(frame_limit);
+    // Windows' default timer resolution (~15.6 ms) would make every paced
+    // frame sleep too long; 1 ms holds a 60 fps schedule.
+    if (frame_limit > 0) timeBeginPeriod(1);
     g_renderer = new Renderer(style);
     std::thread(attach_loop).detach();
     return true;

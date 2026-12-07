@@ -1,3 +1,6 @@
+#include <cmath>
+
+#include "../src/hook/frame_limit.h"
 #include "../src/hook/overlay.h"
 #include "check.h"
 
@@ -39,4 +42,41 @@ TEST(overlay_style_parsing) {
     CHECK(!s.anchor_bottom && s.y == 0.1 && s.opacity == 0.5 && s.toggle_key == 0x7B);
     CHECK(parse_overlay_style("", "", "", "", "", "", "", "t").toggle_key == 'T');
     CHECK(parse_overlay_style("", "", "", "", "", "", "", "none").toggle_key == 0);
+}
+
+TEST(frame_pacer_schedule) {
+    using namespace std::chrono;
+    using clock = FramePacer::clock;
+    const auto ms = [](double v) { return duration_cast<clock::duration>(duration<double, std::milli>(v)); };
+    const auto near = [&](clock::duration d, double expect_ms) {
+        return std::abs(duration<double, std::milli>(d).count() - expect_ms) < 0.01;
+    };
+
+    FramePacer off;
+    CHECK(!off.enabled());
+    CHECK(off.before_present(clock::now()) == clock::duration::zero());
+
+    FramePacer p(60);
+    const clock::time_point t0{};
+    // First frame goes out at once; a game rendering at 120 fps then waits
+    // for the rest of each 16.7 ms frame.
+    CHECK(near(p.before_present(t0), 0));
+    CHECK(near(p.before_present(t0 + ms(8.33)), 16.667 - 8.33));
+    CHECK(near(p.before_present(t0 + ms(16.667 + 8.33)), 16.667 - 8.33));
+    // A slow frame (20 ms late into the next slot) is not waited for, and the
+    // schedule keeps its phase: the following frame waits less.
+    CHECK(near(p.before_present(t0 + ms(3 * 16.667 + 5)), 0));
+    CHECK(near(p.before_present(t0 + ms(3 * 16.667 + 5 + 8.33)), 16.667 - 5 - 8.33));
+    // After a long stall (loading), it restarts instead of rushing frames out.
+    CHECK(near(p.before_present(t0 + ms(1000)), 0));
+    CHECK(near(p.before_present(t0 + ms(1001)), 15.667));
+}
+
+TEST(frame_limit_parsing) {
+    CHECK(parse_frame_limit("") == 0);
+    CHECK(parse_frame_limit("off") == 0);
+    CHECK(parse_frame_limit("0") == 0);
+    CHECK(parse_frame_limit("60") == 60);
+    CHECK(parse_frame_limit("3") == 10);
+    CHECK(parse_frame_limit("100000") == 1000);
 }

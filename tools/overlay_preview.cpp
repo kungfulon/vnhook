@@ -110,7 +110,7 @@ int main(int argc, char** argv) {
     }
 
     std::string err;
-    if (!start_overlay_renderer(reinterpret_cast<void* const*>(&g_device), style, err)) {
+    if (!start_overlay_renderer(reinterpret_cast<void* const*>(&g_device), style, 0, err)) {
         std::fprintf(stderr, "%s\n", err.c_str());
         return 1;
     }

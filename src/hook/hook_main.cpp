@@ -2,6 +2,7 @@
 
 #include "../common/config.h"
 #include "../common/json.h"
+#include "frame_limit.h"
 #include "log.h"
 #include "overlay.h"
 #include "overlay_renderer.h"
@@ -49,13 +50,17 @@ void hook_main() {
         parse_overlay_style(cfg["overlay"], cfg["overlay_font"], cfg["overlay_font_size"], cfg["overlay_width"],
                             cfg["overlay_anchor"], cfg["overlay_y"], cfg["overlay_opacity"], cfg["overlay_toggle_key"]);
 
+    const int frame_limit = parse_frame_limit(cfg["frame_limit"]);
+
     // Leaked on purpose: hooks may fire until the process exits.
     auto* out = new Broadcaster();
     InstallReport rep = install_siglus_hooks(*out);
-    if (style.enabled && rep.d3d_device_slot) {
+    // The overlay and the frame limiter share the Present hook.
+    if ((style.enabled || frame_limit > 0) && rep.d3d_device_slot) {
         std::string err;
-        if (start_overlay_renderer(rep.d3d_device_slot, style, err)) {
-            rep.installed.push_back("overlay");
+        if (start_overlay_renderer(rep.d3d_device_slot, style, frame_limit, err)) {
+            if (style.enabled) rep.installed.push_back("overlay");
+            if (frame_limit > 0) log_line("frame limit: " + std::to_string(frame_limit) + " fps");
         } else {
             rep.errors.push_back("overlay: " + err);
         }

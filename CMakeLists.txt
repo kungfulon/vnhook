@@ -90,6 +90,7 @@ if(VNHOOK_X86_WIN32)
   add_library(vnhook SHARED
     ${VNHOOK_HOOK_CORE}
     src/hook/dllmain.cpp
+    src/hook/frame_limit.cpp
     src/hook/hook_main.cpp
     src/hook/log.cpp
     src/hook/message.cpp
@@ -98,7 +99,7 @@ if(VNHOOK_X86_WIN32)
     src/hook/server.cpp
     src/hook/siglus.cpp)
   set_target_properties(vnhook PROPERTIES PREFIX "" OUTPUT_NAME vnhook)
-  target_link_libraries(vnhook PRIVATE vnhook_common gdi32 user32)
+  target_link_libraries(vnhook PRIVATE vnhook_common gdi32 user32 winmm)
   add_custom_command(TARGET vnhook POST_BUILD
     COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_SOURCE_DIR}/config/vnhook.ini
             -DDST=$<TARGET_FILE_DIR:vnhook>/vnhook.ini -P ${CMAKE_SOURCE_DIR}/cmake/copy_if_missing.cmake
@@ -110,11 +111,12 @@ if(VNHOOK_X86_WIN32)
   # Development tool: renders the overlay off-screen and saves a screenshot.
   add_executable(overlay-preview
     tools/overlay_preview.cpp
+    src/hook/frame_limit.cpp
     src/hook/log.cpp
     src/hook/overlay.cpp
     src/hook/overlay_d3d9.cpp
     src/hook/platform_win32.cpp)
-  target_link_libraries(overlay-preview PRIVATE vnhook_common d3d9 gdi32 user32)
+  target_link_libraries(overlay-preview PRIVATE vnhook_common d3d9 gdi32 user32 winmm)
 elseif(WIN32)
   message(WARNING "SiglusEngine is 32-bit. Configure with `-A Win32` (MSVC) or an i686 MinGW "
                   "toolchain to build vnhook.dll and vnhook-inject; only the client and translator are built now.")
@@ -130,6 +132,7 @@ if(VNHOOK_BUILD_TESTS)
     tests/test_translate.cpp
     tests/test_overlay.cpp
     tests/test_message.cpp
+    src/hook/frame_limit.cpp
     src/hook/message.cpp
     src/hook/overlay.cpp)
   if(VNHOOK_X86_WIN32)

@@ -240,7 +240,15 @@ overlay_y = 0.70            ; just above anemoi's message window
 overlay_opacity = 0.75
 overlay_toggle_key = F9     ; F1-F24, a letter/digit, 0x.., or none
 overlay = 1                 ; 0 disables the overlay entirely
+frame_limit = 0             ; cap frames per second (0 = off), see below
 ```
+
+`frame_limit` paces `Present` from the same hook. SiglusEngine syncs to the
+display, so on a 120 Hz screen it draws about 100 frames a second of a mostly
+still picture. Under Wine on an Apple Silicon Mac (Rosetta + wined3d) that
+measured 210% CPU; `frame_limit = 60` held 59.9 fps at about 80%. Wine's
+`csmt` setting (`HKCU\Software\Wine\Direct3D`, DWORD `csmt` = 0) alone brought
+the uncapped game to 125%; with the cap it makes no measurable difference.
 
 `overlay-preview out.bmp --bg frame.raw 1440 810 --ini vnhook.ini` renders the
 overlay over a raw BGRA screenshot, so you can tune these without the game.
