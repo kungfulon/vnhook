@@ -144,8 +144,10 @@
         <label>Context lines <input name="context_lines" type="number" min="0" max="20"></label>
         <label>Timeout (s) <input name="timeout_s" type="number" min="10" max="900"></label>
         <label class="check"><input type="checkbox" name="auto_explain"> Explain every new line automatically</label>
-        <label class="wide">Game <input name="game_title"></label>
-        <label class="wide">Game notes for the tutor <textarea name="game_notes" rows="3"></textarea></label>
+        <label class="wide">Game <select name="game_profile" id="game-profile"></select></label>
+        <label class="wide" id="profile-notes-box">Notes the tutor gets <textarea id="profile-notes" rows="8" readonly></textarea></label>
+        <label class="wide" data-custom>Title <input name="game_title"></label>
+        <label class="wide" data-custom>Game notes for the tutor <textarea name="game_notes" rows="8"></textarea></label>
       </div>
 
       <h3>Game connection</h3>

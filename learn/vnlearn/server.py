@@ -21,6 +21,16 @@ from .store import Store
 from .tutor import Tutor
 
 STATIC = Path(__file__).resolve().parent / "static"
+# Without it, browsers reuse a script for hours by their own heuristics, so an
+# updated vnlearn would run against a stale app.js. Revalidating costs a 304.
+NO_CACHE = {"Cache-Control": "no-cache"}
+
+
+class RevalidatedStaticFiles(StaticFiles):
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers.update(NO_CACHE)
+        return response
 
 
 class Broker:
@@ -153,17 +163,18 @@ def create_app(settings: config.Settings | None = None, store: Store | None = No
 
     app = FastAPI(title="vnlearn", lifespan=lifespan)
     app.state.on_event = on_event  # exposed for tests
-    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    app.mount("/static", RevalidatedStaticFiles(directory=STATIC), name="static")
 
     # --- routes ------------------------------------------------------------------
     @app.get("/")
     async def index():
-        return FileResponse(STATIC / "index.html")
+        return FileResponse(STATIC / "index.html", headers=NO_CACHE)
 
     @app.get("/api/state")
     async def get_state():
+        profiles = sorted(config.game_profiles().values(), key=lambda p: p["title"].lower())
         return {"settings": settings.public(), "hook": hook, "backend": backend_label(),
-                "dictionary": analyzer.dict.date if analyzer.dict else None}
+                "dictionary": analyzer.dict.date if analyzer.dict else None, "profiles": profiles}
 
     @app.get("/api/events")
     async def events():

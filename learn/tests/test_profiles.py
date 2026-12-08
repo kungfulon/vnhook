@@ -1,0 +1,53 @@
+import json
+
+from vnlearn import config
+from vnlearn.tutor import system_prompt
+
+
+def test_builtin_profiles_name_the_cast_with_readings():
+    profiles = config.game_profiles()
+    anemoi, relief = profiles["anemoi"], profiles["relief"]
+    assert anemoi["title"] == "anemoi" and relief["title"].startswith("Re:LieF")
+    assert "淡雪 陽彩 (あわゆき ひいろ" in anemoi["notes"] and "速川 六花 (はやかわ りっか" in anemoi["notes"]
+    for name in ("新田 司 (にった つかさ", "箒木 日向子 (ははきぎ ひなこ", "海蔵 もも", "大舘 流花", "ミリャ", "佐藤 理人"):
+        assert name in relief["notes"]
+
+
+def test_selected_profile_or_custom_fields_reach_the_tutor(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    s = config.Settings(game_profile="relief", game_title="Mine", game_notes="My notes")
+    prompt = system_prompt(s)
+    assert '"Re:LieF' in prompt and "箒木 日向子" in prompt and "My notes" not in prompt
+    s.game_profile = "custom"
+    assert s.game() == ("Mine", "My notes")
+    s.game_profile = "gone"  # a user profile that was deleted
+    assert s.game() == ("Mine", "My notes")
+
+
+def test_user_profiles_add_and_replace(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    folder = tmp_path / "profiles"
+    folder.mkdir()
+    (folder / "mine.toml").write_text('title = "My Game"\nnotes = """\nHero: 太郎\n"""\n', encoding="utf-8")
+    (folder / "anemoi.toml").write_text('title = "anemoi (mine)"\nnotes = "x"\n', encoding="utf-8")
+    (folder / "broken.toml").write_text('title = "unclosed\n', encoding="utf-8")
+    (folder / "custom.toml").write_text('title = "clash"\n', encoding="utf-8")
+    profiles = config.game_profiles()
+    assert profiles["mine"] == {"id": "mine", "title": "My Game", "notes": "Hero: 太郎"}
+    assert profiles["anemoi"]["title"] == "anemoi (mine)" and "relief" in profiles
+    assert "broken" not in profiles and "custom" not in profiles
+
+
+def test_saved_settings_keep_edited_notes(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    path = tmp_path / "settings.json"
+    # Saved before profiles existed, with the notes vnlearn shipped: the anemoi profile.
+    path.write_text(json.dumps({"game_title": "anemoi", "game_notes": config._OLD_DEFAULT_NOTES}), encoding="utf-8")
+    assert config.load_settings().game_profile == "anemoi"
+    # With notes the user wrote: those stay in use.
+    path.write_text(json.dumps({"game_title": "Other", "game_notes": "My own notes"}), encoding="utf-8")
+    s = config.load_settings()
+    assert s.game_profile == "custom" and s.game() == ("Other", "My own notes")
+    # Once a profile is chosen it is kept.
+    path.write_text(json.dumps({"game_profile": "relief", "game_notes": "My own notes"}), encoding="utf-8")
+    assert config.load_settings().game_profile == "relief"

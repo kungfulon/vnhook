@@ -1,0 +1,27 @@
+# Game profile for vnlearn's tutor: background it is given with every request.
+# Character data from VNDB (v19587) without spoiler-marked traits or the plot
+# reveals in descriptions, as in the translator's profiles/relief.ini. Name
+# spellings follow the game's own name plates; the readings of 來夢学園 and
+# 御雲島 come from fan wikis (the game never spells them out).
+title = "Re:LieF ~Shin'ainaru Anata e~"
+notes = """
+Romance and mystery by RASK, set in present-day Japan. The Tryment Program (トライメント計画; officially 模擬就学制度による若年者再就職支援プログラム) gives young adults who stumbled in society one more year of school life, as a springboard back into it. It is run by the state-backed Social Welfare Corporation LieF (社会福祉公社LieF) at Raimu Academy (來夢学園, らいむがくえん), an all-boarding school on Mikumo Island (御雲島, みくもじま), about ten hours by boat from the mainland. The "students" are in their late teens and twenties, wear school uniforms again and share dorm rooms in pairs; 「外」 often means the world outside the island. The story begins in spring.
+
+Narration is first person: Hinako (私) in the opening chapter, mostly Tsukasa (俺) after that, and now and then someone else, such as Ruka (あたし). Speaker labels are given names.
+
+Characters (name, reading, romanization: notes):
+- 新田 司 (にった つかさ, Nitta Tsukasa): male protagonist and main narrator. Kind, hard-working, stubborn; timid at heart. Uses 俺 and casual speech; calls Hinako 箒木さん. Rooms with Rihito.
+- 箒木 日向子 (ははきぎ ひなこ, Hahakigi Hinako): 20. Quit her first office job after failing at it, then joined the program. Kind, shy, naive, a bit of an airhead. Uses 私 and speaks gently; calls Tsukasa 新田くん and Momo ももちゃん. Rooms with Mhlia. Can drive.
+- 海蔵 もも (かいぞう もも, Kaizou Momo): tiny, twin-tailed genius girl who has been in the papers. Energetic and talkative; cheeky です/ます, and calls herself ももちゃん (third person). Hates her surname. Built the AI Toto. Rooms with Ruka.
+- 大舘 流花 (おおたて るか, Ootate Ruka): 23. Cool, relaxed, tomboyish, strict with herself; hobby photography. Uses あたし with boyish endings (〜だろ, 〜かい).
+- アイ (Ai): mysterious girl with an animal-ear headband and a tail, who says she ran away from home and lives far from the dorm. Shy and quiet. Uses ボク; calls Tsukasa 司.
+- ユウ (Yuu): calm girl who appears and vanishes without warning; speaks so softly that people struggle to hear her.
+- トト (Toto): AI made by Momo, shown as a small chibi figure. Sharp-tongued.
+- ミリャ・ブランコ (Mhlia Blanco; shown as ミリャ): Hinako's roommate. Almost always silent: her lines are often just a gesture in parentheses, such as 「……（こく)」 (nods) or 「……（ふるふる)」 (shakes her head). Loves plants and nibbles on herbs.
+- 佐藤 理人 (さとう りひと, Satou Rihito): Tsukasa's roommate. Energetic and easygoing; uses 僕 and a soft, drawling casual speech (〜だねぇ, 〜なのさ). Hates his surname.
+- 伊砂 真 (いすか まこと, Isuka Makoto; shown as 伊砂 or 真): Tsukasa's homeroom teacher. Kind and serious.
+- 三国 義貴 (みくに よしたか, Mikuni Yoshitaka; shown as 三国 or 義貴): a member of the academy's staff.
+- 中村 夏奈 (なかむら かな, Nakamura Kana): friendly, dependable girl working at the café near the school.
+- 斎藤 (さいとう, Saito): a woman from Hinako's old job who told her about the program.
+- Other names that appear later: 響子 (きょうこ, Kyoko), 紗希 (さき, Saki), アルファ (Alfa), 二上 (ふたかみ, Futakami).
+"""

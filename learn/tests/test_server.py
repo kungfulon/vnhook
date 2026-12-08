@@ -120,6 +120,27 @@ def test_settings_mask_secrets_and_validate(env):
     assert client.post("/api/backend/test").json()["answer"] == "cat"
 
 
+def test_page_and_scripts_are_revalidated(env):
+    client, _, _, _ = env
+    assert client.get("/").headers["cache-control"] == "no-cache"
+    first = client.get("/static/app.js")
+    assert first.headers["cache-control"] == "no-cache"
+    again = client.get("/static/app.js", headers={"If-None-Match": first.headers["etag"]})
+    assert again.status_code == 304
+
+
+def test_game_profile_selects_the_tutor_context(env):
+    client, app, backend, _ = env
+    ids = [p["id"] for p in client.get("/api/state").json()["profiles"]]
+    assert "anemoi" in ids and "relief" in ids
+    client.put("/api/settings", json={"game_profile": "relief"})
+    feed(client, app, {"type": "text", "name": "日向子", "text": "おはよう"})
+    line_id = client.get("/api/lines").json()[-1]["id"]
+    client.post(f"/api/lines/{line_id}/explain", json={})
+    system = backend.calls[-1][0]
+    assert '"Re:LieF' in system and "箒木 日向子 (ははきぎ ひなこ" in system
+
+
 def test_feed_reconnects_and_reports_status():
     events, statuses = [], []
 

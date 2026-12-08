@@ -4,10 +4,20 @@ from __future__ import annotations
 
 import json
 import os
+import tomllib
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
 DATA_DIR = Path(os.environ.get("VNLEARN_DATA", Path(__file__).resolve().parent.parent / "data"))
+PROFILES_DIR = Path(__file__).resolve().parent / "profiles"
+CUSTOM_PROFILE = "custom"
+
+# The game notes vnlearn shipped with before profiles existed. Settings saved
+# with other notes were edited by the user and become the custom profile.
+_OLD_DEFAULT_NOTES = (
+    "Slice-of-life drama by Key set in a windy town in Hokkaido. Protagonist and narrator: "
+    "Hayakawa Mugi (麦). His polite younger sister: Rikka (六花)."
+)
 
 BACKENDS = ("claude-code", "codex", "anthropic", "openai")
 SECRET_FIELDS = ("anthropic_api_key", "openai_api_key")
@@ -39,11 +49,16 @@ class Settings:
     learner_level: str = "JLPT N4"
     explain_language: str = "English"
     context_lines: int = 4                # previous lines sent along for context
-    game_title: str = "anemoi"
-    game_notes: str = (
-        "Slice-of-life drama by Key set in a windy town in Hokkaido. Protagonist and narrator: "
-        "Hayakawa Mugi (麦). His polite younger sister: Rikka (六花)."
-    )
+    game_profile: str = "anemoi"          # a game_profiles() id, or "custom" for the two fields below
+    game_title: str = ""
+    game_notes: str = ""
+
+    def game(self) -> tuple[str, str]:
+        """Title and notes the tutor is given: the selected profile's, or the custom fields."""
+        profile = game_profiles().get(self.game_profile)
+        if profile:
+            return profile["title"], profile["notes"]
+        return self.game_title, self.game_notes
 
     def api_key(self, provider: str) -> str:
         if provider == "anthropic":
@@ -80,6 +95,24 @@ class Settings:
             raise ValueError(f"unknown backend {self.backend!r}")
 
 
+def game_profiles() -> dict[str, dict]:
+    """Game profiles by id (the file name): the built-in ones, then the user's own
+    in data/profiles/, which may replace them. A file holds `title` and `notes`
+    (TOML); one that doesn't parse is left out."""
+    out = {}
+    for folder in (PROFILES_DIR, DATA_DIR / "profiles"):
+        for path in sorted(folder.glob("*.toml")):
+            if path.stem == CUSTOM_PROFILE:
+                continue
+            try:
+                data = tomllib.loads(path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+                continue
+            out[path.stem] = {"id": path.stem, "title": str(data.get("title") or path.stem),
+                              "notes": str(data.get("notes", "")).strip()}
+    return out
+
+
 def settings_path() -> Path:
     return DATA_DIR / "settings.json"
 
@@ -88,7 +121,10 @@ def load_settings() -> Settings:
     s = Settings()
     p = settings_path()
     if p.exists():
-        s.update(json.loads(p.read_text(encoding="utf-8")))
+        data = json.loads(p.read_text(encoding="utf-8"))
+        if "game_profile" not in data and data.get("game_notes", _OLD_DEFAULT_NOTES) != _OLD_DEFAULT_NOTES:
+            data["game_profile"] = CUSTOM_PROFILE
+        s.update(data)
     return s
 
 

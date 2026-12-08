@@ -19,6 +19,7 @@ const S = {
   chat: new Map(),      // id -> [{role, content, backend}]
   detailLoaded: new Set(),
   settings: null,
+  profiles: new Map(),  // game profile id -> {id, title, notes}
 };
 
 function store(key, value) { try { localStorage.setItem(key, value); } catch { /* private mode */ } }
@@ -427,11 +428,28 @@ function fillSettings(s) {
     else el.value = s[el.name];
   }
   showBackendFields(s.backend);
+  showGameFields(s.game_profile);
   $("#opt-auto").checked = !!s.auto_explain;
 }
 
 function showBackendFields(backend) {
   $$("#settings-form .grid[data-for]").forEach((g) => (g.hidden = g.dataset.for !== backend));
+}
+
+// Game profiles from the server, then "Custom" for the title and notes fields.
+function fillProfiles(list) {
+  S.profiles = new Map(list.map((p) => [p.id, p]));
+  $("#game-profile").innerHTML = list.map((p) => `<option value="${esc(p.id)}">${esc(p.title)}</option>`).join("")
+    + `<option value="custom">Custom…</option>`;
+}
+
+// A profile's notes are shown read-only; "Custom" (or a profile that is gone) edits the fields.
+function showGameFields(id) {
+  const p = S.profiles.get(id);
+  if (!p) $("#game-profile").value = "custom";
+  $("#profile-notes-box").hidden = !p;
+  $("#profile-notes").value = p ? p.notes : "";
+  $$("#settings-form [data-custom]").forEach((el) => (el.hidden = !!p));
 }
 
 function readSettings() {
@@ -515,7 +533,10 @@ function wire() {
     if (b) { await api("DELETE", `/api/deck/${b.dataset.del}`); loadDeck(); }
   };
 
-  $("#settings-form").onchange = (e) => { if (e.target.name === "backend") showBackendFields(e.target.value); };
+  $("#settings-form").onchange = (e) => {
+    if (e.target.name === "backend") showBackendFields(e.target.value);
+    if (e.target.name === "game_profile") showGameFields(e.target.value);
+  };
   $("#settings-form").onsubmit = async (e) => {
     e.preventDefault();
     try {
@@ -553,6 +574,7 @@ async function init() {
   S.settings = st.settings;
   S.backendLabel = st.backend;
   $("#backend-label").textContent = st.backend;
+  fillProfiles(st.profiles);
   fillSettings(st.settings);
   const lines = await api("GET", "/api/lines?limit=200");
   for (const l of lines) upsertLine(l);

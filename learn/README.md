@@ -64,8 +64,12 @@ quota, so only do this on a network you trust.
 
 * **Your level** (`JLPT N4` by default) and **Explain in** shape how the tutor
   explains.
-* **Game notes** give the tutor background (setting, who the narrator is).
-  Spoiler-free notes work best.
+* **Game** picks the profile that gives the tutor background: the setting,
+  who narrates, and the cast with readings of their names and how they speak.
+  anemoi and Re:LieF come with vnlearn (`vnlearn/profiles/*.toml`, spoiler-free).
+  For another game, choose **Custom** and write the notes there, or add a
+  `learn/data/profiles/<name>.toml` with a `title` and `notes`. Such a file can
+  also replace a built-in profile of the same name.
 * **Claude Code model:** `sonnet` by default; `opus` gives deeper explanations,
   `haiku` is faster.
 * **Anthropic API:** `claude-opus-5-5` at effort `medium` by default. If Claude
@@ -109,5 +113,5 @@ vnhook.dll ──TCP──▶ feed.py ──▶ store.py (SQLite) ──▶ serv
 * `llm/anthropic_api.py` uses the official SDK with `output_config.format`.
   `llm/openai_api.py` sends `response_format: json_schema`.
 
-Tests: `.venv/Scripts/python.exe -m pytest` (69 tests: analysis, Hán Việt, storage, each
-backend against a fake, the HTTP API, the feed).
+Tests: `.venv/Scripts/python.exe -m pytest` (75 tests: analysis, Hán Việt, storage, each
+backend against a fake, the HTTP API, the feed, game profiles).
