@@ -120,6 +120,32 @@ def test_settings_mask_secrets_and_validate(env):
     assert client.post("/api/backend/test").json()["answer"] == "cat"
 
 
+@pytest.mark.skipif(not (DB.exists() and KDB.exists()), reason="dictionaries not built")
+def test_vietnamese_tutor_gets_hanviet_of_sino_japanese_words(env):
+    client, app, backend, _ = env
+    client.put("/api/settings", json={"explain_language": "Vietnamese"})
+    feed(client, app, {"type": "text", "name": "", "text": "勉強は大丈夫だと思う"})
+    line_id = client.get("/api/lines").json()[-1]["id"]
+    client.post(f"/api/lines/{line_id}/explain", json={})
+    system, prompt, _ = backend.calls[-1]
+    assert "own language is Vietnamese" in system and "false friends" in system
+    assert "natural Vietnamese" in prompt
+    # Sino-Japanese words only: 思う is native, so it gets no Hán-Việt.
+    assert "(use these): 勉強 miễn cưỡng; 大丈夫 đại trượng phu\n" in prompt
+    client.post(f"/api/lines/{line_id}/word", json={"index": 0})
+    assert "a Vietnamese translation" in backend.calls[-1][1] and "勉強 miễn cưỡng" in backend.calls[-1][1]
+
+
+def test_english_tutor_has_no_vietnamese_extras(env):
+    client, app, backend, _ = env
+    feed(client, app, {"type": "text", "name": "", "text": "勉強は大丈夫だと思う"})
+    line_id = client.get("/api/lines").json()[-1]["id"]
+    client.post(f"/api/lines/{line_id}/explain", json={})
+    system, prompt, _ = backend.calls[-1]
+    assert "own language is English" in system and "Hán-Việt" not in system + prompt
+    assert "natural English" in prompt
+
+
 def test_page_and_scripts_are_revalidated(env):
     client, _, _, _ = env
     assert client.get("/").headers["cache-control"] == "no-cache"

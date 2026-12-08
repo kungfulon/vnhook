@@ -281,7 +281,7 @@ async function explainWord(i) {
     if (S.cur !== id || S.sel !== i) return;
     box.innerHTML = `<div class="ai-word"><p><b>${esc(r.meaning_here)}</b></p><p>${esc(r.explanation)}</p>` +
       (r.examples?.length ? `<div class="section-title">Examples</div>` + r.examples.map((x) =>
-        `<p class="ex">${esc(x.japanese)} <span class="muted small">${esc(x.reading)}</span><span class="en">${esc(x.english)}</span></p>`).join("") : "") +
+        `<p class="ex">${esc(x.japanese)} <span class="muted small">${esc(x.reading)}</span><span class="en">${esc(x.translation ?? x.english)}</span></p>`).join("") : "") +
       (r.related?.length ? `<div class="section-title">Related</div>` + r.related.map((x) =>
         `<div><span class="jp">${esc(x.word)}</span> <span class="muted small">${esc(x.reading)}</span> · ${esc(x.meaning)}</div>`).join("") : "") +
       `<p class="muted small">${esc((r._cached ? "cached · " : "") + (r._info || ""))}</p></div>`;

@@ -71,7 +71,7 @@ def create_app(settings: config.Settings | None = None, store: Store | None = No
                             HanViet(kanji_db) if kanji_db.exists() else None)
     sandbox = config.DATA_DIR / "llm-sandbox"
     backend_factory = backend_factory or (lambda: make_backend(settings, sandbox))
-    tutor = Tutor(store, settings, backend_factory)
+    tutor = Tutor(store, settings, backend_factory, analyzer)
     broker = Broker()
     hook = {"connected": False, "message": "waiting for the game"}
     state = {"last_text_id": None, "feed": None}

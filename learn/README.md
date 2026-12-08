@@ -14,7 +14,10 @@ web page:
 * **AI tutor:** an explanation of the whole line (translation, literal reading,
   breakdown, grammar points with JLPT level, vocabulary, nuance), a deeper
   explanation of any word in context, and a chat for questions about the line.
-  Answers are cached.
+  Answers are cached. It explains in English or Vietnamese (or any language you
+  name); in Vietnamese it gives the Hán Việt of Sino-Japanese words, links them
+  to the Vietnamese word with the same root and warns about false friends
+  (勉強 miễn cưỡng means "học").
 * **Study tools:** mark known words, so unknown ones stay underlined; a
   vocabulary deck that keeps each word's sentence and translation; Anki export.
 
@@ -63,7 +66,14 @@ quota, so only do this on a network you trust.
 ### Settings worth knowing
 
 * **Your level** (`JLPT N4` by default) and **Explain in** shape how the tutor
-  explains.
+  explains. With `Vietnamese`, every request also carries the Hán Việt that
+  vnlearn computes for the line's Sino-Japanese words (those whose every kanji
+  is read by its on'yomi), so the tutor doesn't guess readings like 快楽 khoái
+  lạc. Native words (思う, あがく) get none. The dictionary stays JMdict
+  (English): no open Japanese–Vietnamese dictionary is good enough to add. The
+  Vietnamese Wiktionary's Japanese section is mostly given names, and the larger
+  J-V datasets are scraped from Mazii and can't be redistributed. Use
+  **Explain in context** for a word's meaning in Vietnamese.
 * **Game** picks the profile that gives the tutor background: the setting,
   who narrates, and the cast with readings of their names and how they speak.
   anemoi and Re:LieF come with vnlearn (`vnlearn/profiles/*.toml`, spoiler-free).
@@ -113,5 +123,5 @@ vnhook.dll ──TCP──▶ feed.py ──▶ store.py (SQLite) ──▶ serv
 * `llm/anthropic_api.py` uses the official SDK with `output_config.format`.
   `llm/openai_api.py` sends `response_format: json_schema`.
 
-Tests: `.venv/Scripts/python.exe -m pytest` (75 tests: analysis, Hán Việt, storage, each
+Tests: `.venv/Scripts/python.exe -m pytest` (77 tests: analysis, Hán Việt, storage, each
 backend against a fake, the HTTP API, the feed, game profiles).

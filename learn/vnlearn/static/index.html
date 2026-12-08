@@ -140,7 +140,8 @@
       <h3>Tutoring</h3>
       <div class="grid">
         <label>Your level <input name="learner_level" placeholder="e.g. JLPT N4"></label>
-        <label>Explain in <input name="explain_language"></label>
+        <label>Explain in <input name="explain_language" list="languages" placeholder="e.g. English, Vietnamese"></label>
+        <datalist id="languages"><option value="English"><option value="Vietnamese"></datalist>
         <label>Context lines <input name="context_lines" type="number" min="0" max="20"></label>
         <label>Timeout (s) <input name="timeout_s" type="number" min="10" max="900"></label>
         <label class="check"><input type="checkbox" name="auto_explain"> Explain every new line automatically</label>
