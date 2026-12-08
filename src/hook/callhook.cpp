@@ -183,8 +183,13 @@ bool hook_entry(uint8_t* entry, CallHookFn fn, void* user, bool& took_over, std:
         err = "stub too large";
         return false;
     }
-    std::memcpy(stub, code.data(), code.size());
-    plat::flush_code(stub, code.size());
+    // Not a plain memcpy: earlier stubs on this page may already have run, and
+    // under Wine on Rosetta 2 a direct write to such a page crashes in
+    // wow64cpu. patch_code changes the protection first, which avoids it.
+    if (!plat::patch_code(stub, code.data(), code.size())) {
+        err = "cannot write the stub";
+        return false;
+    }
 
     // Only the jmp is written: the rest of the displaced bytes is never
     // reached again. Function entries are usually aligned, so the jmp fits in
