@@ -41,6 +41,15 @@ The model and profile in `vnhook-translate.ini` default to
 Re:LieF, set `profile = profiles/relief.ini` (or pass `--profile`). Rebuilding refreshes
 `profiles/` but never overwrites your edited `.ini` files.
 
+`tools\play-windows.cmd` does steps 2 and 3 and starts [vnlearn](learn/README.md).
+It attaches to the running game, or starts Re:LieF through Steam, injects the
+hook, and opens the vnlearn page (setting vnlearn up on first use). Then it
+runs the translator with the game's profile in that window. Closing the game
+stops the translator and vnlearn, and Ctrl-C stops them while the game keeps
+running. Options: `-Game anemoi`, `-Exe PATH` to launch a non-Steam game,
+`-Model`, `-Config`, `-NoTranslator`, `-NoLearn`. Logs and transcripts go to
+`%LOCALAPPDATA%\vnhook\logs`.
+
 ## Components
 
 | Target | Platform | Purpose |
