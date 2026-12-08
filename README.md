@@ -37,7 +37,8 @@ cd build\bin\Release
    the game to hide or show the panel.
 
 The model and profile in `vnhook-translate.ini` default to
-`shisa-v2.1-unphi4-14b-i1` (see Model below) and `profiles/anemoi.ini`. Rebuilding refreshes
+`shisa-v2.1-unphi4-14b-i1` (see Model below) and `profiles/anemoi.ini`. For
+Re:LieF, set `profile = profiles/relief.ini` (or pass `--profile`). Rebuilding refreshes
 `profiles/` but never overwrites your edited `.ini` files.
 
 ## Components
@@ -64,7 +65,7 @@ src/hook/       platform.h + platform_win32.cpp: the only OS interface of the ho
                 server.*, log.*, hook_main.*, dllmain.cpp
 src/translate/  profile, LLM client (streaming SSE), output clean-up, cache, translator main
 src/inject/     Win32 injector (CreateRemoteThread + LoadLibraryW)
-profiles/       per-game prompt + glossary (anemoi.ini)
+profiles/       per-game prompt + glossary (anemoi.ini, relief.ini)
 config/         default vnhook.ini / vnhook-translate.ini
 ```
 
