@@ -33,5 +33,5 @@ vnhook.dll ──TCP──▶ feed.py ──▶ store.py (SQLite) ──▶ serv
 * `llm/anthropic_api.py` uses the official SDK with `output_config.format`.
   `llm/openai_api.py` sends `response_format: json_schema`.
 
-Tests, from `learn/`: `.venv/Scripts/python.exe -m pytest` (79 tests: analysis, Hán Việt, storage, each
+Tests, from `learn/`: `.venv/Scripts/python.exe -m pytest` (80 tests: analysis, Hán Việt, storage, each
 backend against a fake, the HTTP API, the feed, game profiles).

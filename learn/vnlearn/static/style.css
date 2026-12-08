@@ -53,6 +53,8 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: .9em; backgrou
 .sep { color: var(--line); }
 
 main { padding: 18px 20px 40px; max-width: 1480px; margin: 0 auto; }
+.credits { max-width: 1480px; margin: 0 auto; padding: 0 20px 24px; color: var(--muted); font-size: 12px; }
+.credits a { color: inherit; }
 .tab-page { display: none; }
 .tab-page.active { display: block; }
 .study { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(300px, 1fr); gap: 16px; align-items: start; }
