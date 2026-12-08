@@ -15,6 +15,10 @@ def test_builtin_profiles_name_the_cast_with_readings():
     assert aokana["title"].startswith("Aokana")
     for name in ("日向 晶也 (ひなた まさや", "倉科 明日香 (くらしな あすか", "鳶沢 みさき", "有坂 真白", "市ノ瀬 莉佳", "各務 葵"):
         assert name in aokana["notes"]
+    senren = profiles["senren"]
+    assert senren["title"].startswith("Senren")
+    for name in ("有地 将臣 (ありち まさおみ", "朝武 芳乃 (ともたけ よしの", "常陸 茉子", "ムラサメ", "レナ・リヒテナウアー", "馬庭 芦花"):
+        assert name in senren["notes"]
 
 
 def test_selected_profile_or_custom_fields_reach_the_tutor(tmp_path, monkeypatch):

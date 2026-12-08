@@ -7,6 +7,11 @@
   skipped; capture starts with the next one.
 * The DLL stays loaded until the game exits. Restart the game to load a new
   build.
+* Senren＊Banka: only the Steam version on Windows was tested. Other
+  Yuzusoft games with scene files should work the same way; without an
+  official English their lines go to the translator, and the overlay on
+  their draw device is untested. Injected in the middle of a scene, the hook
+  sends an empty `storage` until the story moves to another scene file.
 * Aokana: only the Steam version (Unity, Mono, Direct3D 11) on Windows was
   tested. Other Unity games are detected as Unity, and then report that
   Aokana's script classes are missing.

@@ -14,6 +14,15 @@
 // arguments of the macro being run. Nothing in the engine's code is patched,
 // and nothing the game saves is changed: saves hold the conductor's state and
 // macros, not the handlers.
+//
+// Yuzusoft's games (analysed on "Senren＊Banka", Steam) build on KAG with
+// KAGEX and play their story from compiled scene files (.scn) instead of KAG
+// scenario text. Each line reaches the conductor as one `msg` tag holding the
+// whole text, and each option of a choice as a `seladd` tag. In the Steam
+// releases both carry every language the game ships, in the order of the
+// global LanguageTags (jp, en, cn, tw), and the game shows two of them at
+// once, so the hook hands out the Japanese with the official English and
+// leaves the overlay off.
 #include "kirikiri.h"
 
 #include <chrono>
@@ -27,6 +36,7 @@
 #include "overlay.h"
 #include "overlay_renderer.h"
 #include "platform.h"
+#include "scn_text.h"
 #include "server.h"
 #include "tjs.h"
 
@@ -52,6 +62,15 @@ try {
         st.name = void;
         st.choiceKey = "";
         st.errors = 0;
+        st.scene = "";
+        st.jp = 0;
+        st.en = -1;
+        if (typeof global.LanguageTags == "Object" && global.LanguageTags !== null) {
+            for (var i = 0; i < LanguageTags.count; i++) {
+                if (LanguageTags[i] == "jp") st.jp = i;
+                else if (LanguageTags[i] == "en") st.en = i;
+            }
+        }
         /*CONFIG*/
         st.main = typeof kag.mainConductor == "Object" ? kag.mainConductor : kag.conductor;
         st.hasExtra = typeof kag.usingExtraConductor != "undefined";
@@ -87,11 +106,32 @@ try {
         st.ruby = function(reading) {
             if (this.active()) global.vnhook_emit("ruby", "" + reading);
         } incontextof st;
+        // A scene file's line in one language (void if it lacks it).
+        st.language = function(elm, index) {
+            var lang = elm.language;
+            return index >= 0 && lang !== void && lang !== null && index < lang.count ? lang[index] : void;
+        } incontextof st;
+        // Scene files: the line, speaker (a display name such as 母・都子, or
+        // the character) and option texts, in Japanese and English.
+        st.scnTag = function(elm) {
+            var t = elm.tagname, ja = this.language(elm, this.jp), en = this.language(elm, this.en);
+            if (t == "msg") {
+                var name = ja !== void && ja.disp != "" ? ja.disp : elm.disp != "" ? elm.disp : elm.name;
+                global.vnhook_emit("scn_text", name, ja !== void ? ja.text : elm.text,
+                                   en !== void ? en.disp : void, en !== void ? en.text : void, this.scene);
+            } else if (t == "seladd") {
+                global.vnhook_emit("scn_choice", ja !== void ? ja.text : elm.text, en !== void ? en.text : void,
+                                   elm.selidx);
+            } else if ((t == "scenestart" || t == "next") && elm.storage != "" && elm.eval == "") {
+                this.scene = elm.storage;
+            }
+        } incontextof st;
         // Every tag of a macro body sees that call's arguments as
         // macroParams. KAGParser refills one dictionary per nesting depth, so
         // calls are told apart by content: the speaker when it changes, an
         // option when its arguments differ from the last one's.
-        st.tag = function(conductor) {
+        st.tag = function(conductor, elm) {
+            this.scnTag(elm);
             var mp = conductor.macroParams;
             if (mp === void || mp === null) return;
             var macro = mp.tagname, name;
@@ -113,7 +153,7 @@ try {
             st.onTag = st.main.onTag;
         }
         st.main.onTag = function(elm) {
-            try { global.vnhook_state.tag(this); } catch (e) { global.vnhook_state.error(e); }
+            try { global.vnhook_state.tag(this, elm); } catch (e) { global.vnhook_state.error(e); }
             return global.vnhook_state.onTag(elm);
         } incontextof st.main;
 
@@ -176,6 +216,7 @@ try {
 
         if (typeof kag.drawDevice == "Object" && typeof kag.drawDevice.interface != "undefined")
             vnhook_emit("device", kag.drawDevice.interface);
+        if (st.en >= 0 && typeof global.GetScnConvertLangList != "undefined") vnhook_emit("english");
         vnhook_emit("ready");
     }
 } catch (e) {
@@ -198,27 +239,41 @@ int64_t g_seq = 0;
 int g_choice_index = 0;
 bool g_ready = false;
 int64_t g_draw_device = 0;
+bool g_english = false;  // shows its own English next to the Japanese
 std::vector<std::string> g_script_errors;
 
 std::u16string str_arg(const std::vector<tjs::Value>& args, size_t i) {
     return i < args.size() && args[i].type == tjs::Value::String ? args[i].str : std::u16string();
 }
 
-void publish_text(const KagText::Message& m) {
+// `official`: the game's own translation as a JSON object, or empty.
+void publish_text(const KagText::Message& m, const std::string& official = std::string()) {
     overlay_model().on_text(++g_seq);
     JsonObjectWriter w;
     w.str("type", "text").num("seq", g_seq).num("scene", -1).num("line", m.line).str("storage", m.storage);
     w.str("name", m.name).str("text", m.text);
     if (m.update) w.boolean("update", true);
+    if (!official.empty()) w.raw("official", official);
     g_choice_index = 0;
     g_out->publish(w.line(), true);
 }
 
-void publish_choice(const std::u16string& option) {
+void publish_choice(const std::string& option, const std::string& official = std::string()) {
     overlay_model().on_choice(++g_seq, g_choice_index);
     JsonObjectWriter w;
-    w.str("type", "choice").num("seq", g_seq).num("index", g_choice_index++).str("text", utf16_to_utf8(option));
+    w.str("type", "choice").num("seq", g_seq).num("index", g_choice_index++).str("text", option);
+    if (!official.empty()) w.raw("official", official);
     g_out->publish(w.line());
+}
+
+// A scene file's English, if it has any.
+std::string scn_english(const std::u16string& name, const std::u16string& text, bool with_name) {
+    const std::string en = scn_clean(text);
+    if (en.empty()) return std::string();
+    JsonObjectWriter w;
+    w.str("lang", "en");
+    if (with_name) w.str("name", scn_clean(name));
+    return w.str("text", en).text();
 }
 
 // vnhook_emit(kind, ...) from the script.
@@ -244,9 +299,22 @@ void on_event(const std::vector<tjs::Value>& args) {
     } else if (kind == u"name") {
         g_text.set_name(str_arg(args, 1));
     } else if (kind == u"choice") {
-        publish_choice(str_arg(args, 1));
+        publish_choice(utf16_to_utf8(str_arg(args, 1)));
+    } else if (kind == u"scn_text") {
+        // speaker, text, English speaker, English text, scene file
+        m.name = scn_clean(str_arg(args, 1));
+        m.text = scn_clean(str_arg(args, 2));
+        m.storage = utf16_to_utf8(str_arg(args, 5));
+        if (!m.text.empty()) publish_text(m, scn_english(str_arg(args, 3), str_arg(args, 4), true));
+    } else if (kind == u"scn_choice") {
+        // text, English text, index in the menu
+        if (args.size() > 3 && args[3].type == tjs::Value::Integer) g_choice_index = static_cast<int>(args[3].num);
+        const std::string option = scn_clean(str_arg(args, 1));
+        if (!option.empty()) publish_choice(option, scn_english(u"", str_arg(args, 2), false));
     } else if (kind == u"device") {
         if (args.size() > 1 && args[1].type == tjs::Value::Integer) g_draw_device = args[1].num;
+    } else if (kind == u"english") {
+        g_english = true;
     } else if (kind == u"ready") {
         g_ready = true;
     } else if (kind == u"error") {
@@ -260,6 +328,7 @@ struct InstallCall {
     const std::u16string* script;
     std::string err;
     bool done = false;  // installed, or failed for good
+    bool english = false;
     void* const* device_slot = nullptr;
 };
 
@@ -280,7 +349,8 @@ void install_on_main(void* p) {
             call->done = true;
         } else if (g_ready) {
             call->done = true;
-            if (g_draw_device) {
+            call->english = g_english;
+            if (g_draw_device && !g_english) {
                 call->device_slot = find_d3d9_device_field(
                     reinterpret_cast<const void*>(static_cast<uintptr_t>(g_draw_device)), kDrawDeviceBytes);
             }
@@ -376,8 +446,13 @@ void install_thread(std::u16string script, std::function<void(const InstallRepor
                 rep.errors.push_back("kag: " + call.err);
             } else {
                 rep.installed = {"tjs", "text", "name", "choice"};
-                rep.d3d_device_slot = call.device_slot;
-                if (!call.device_slot) rep.errors.push_back("overlay: Direct3D device not found");
+                if (call.english) {
+                    rep.installed.push_back("official");
+                    log_line("the game shows its own English next to the Japanese: no overlay");
+                } else {
+                    rep.d3d_device_slot = call.device_slot;
+                    if (!call.device_slot) rep.errors.push_back("overlay: Direct3D device not found");
+                }
             }
             break;
         }

@@ -1,0 +1,26 @@
+# Game profile for vnlearn's tutor: background it is given with every request.
+# Speaker labels, readings and the official English spellings come from the
+# game's own script (it ships both languages); character notes from VNDB
+# (v19073) without spoiler-marked traits or characters, and the premise from
+# VNDB's description.
+title = "Senren＊Banka (千恋＊万花)"
+notes = """
+Romantic comedy with folklore by Yuzusoft, set in present-day Japan. Hoori (穂織, ほおり) is an old hot-spring town deep in the mountains with no railway, which has kept its old-fashioned feel and lives on tourists. Masaomi comes to help at his grandfather's inn, Shinatsu Manor (志那都荘, しなつそう). Takemi Shrine (建実神社, たけみじんじゃ) keeps the divine sword Murasamemaru (叢雨丸, むらさめまる) stuck in a rock; nobody can pull it out until Masaomi snaps it, and to take responsibility he is engaged to the shrine princess (巫女姫, みこひめ; 巫女姫様 to the townspeople) Yoshino. The town also lives under a curse (呪詛, 祟り; a 祟り神 is the "cursed spirit" in English).
+
+Narration is first person by Masaomi (俺). Speaker labels are given names; joint lines list several (芳乃・将臣), and unnamed people get roles (女性, 店員Ａ). The official English (NekoNyan) is a localization that sometimes rewords things.
+
+Characters (name, reading, romanization: notes):
+- 有地 将臣 (ありち まさおみ, Arichi Masaomi): protagonist and narrator, a second-year in high school from the city who transfers to Hoori. Kind, honest, a bit dense; practiced kendo. Plain casual speech, polite to adults.
+- 朝武 芳乃 (ともたけ よしの, Tomotake Yoshino): the shrine princess of Takemi Shrine, Masaomi's classmate and fiancée. Earnest and stiff, often taken as cold but gentle and emotional underneath, and clumsy. Polite です/ます even to classmates, uses 私, calls him 有地さん or 将臣さん.
+- 常陸 茉子 (ひたち まこ, Hitachi Mako): Yoshino's bodyguard, raised as a ninja; does the housework and cooking. Playful, loves teasing, easily flustered when called cute. Polite speech, writes her 私 as ワタシ, calls Yoshino 芳乃様 and him 有地さん.
+- ムラサメ (Murasame): the spirit who looks after the sword Murasamemaru, invisible to ordinary people. Looks and often acts like a cheerful child, with a mature side; afraid of ghosts. Archaic speech: calls herself 吾輩 and Masaomi ご主人 ("Master"), ends with ～のだ, ～であろう, ～ておる, ～じゃ, ～ぬ.
+- レナ・リヒテナウアー (Lena Liechtenauer): exchange student from Europe who loves Japan; lively, optimistic and straightforward. Polite です/ます; her lines write Japanese names in katakana (マサオミ, ヨシノ).
+- 鞍馬 小春 (くらま こはる, Kurama Koharu): Masaomi's cousin, a year younger; works part-time at Tagoriya. Kind, strict with her brother; calls Masaomi お兄ちゃん.
+- 馬庭 芦花 (まにわ ろか, Maniwa Roka): older childhood friend who runs her parents' sweets shop, 田心屋 (たごりや, Tagoriya). Relaxed and teasing; アタシ; calls Masaomi まー坊 ("Ma-bou"); he calls her 芦花姉 ("Roka-nee").
+- 鞍馬 廉太郎 (くらま れんたろう, Kurama Rentarou): Masaomi's cousin and friend, same age, easygoing and girl-crazy. Casual 俺.
+- 鞍馬 玄十郎 (くらま げんじゅうろう, Kurama Genjuurou): Masaomi's grandfather, owner of the inn and a strict kendo teacher. Gruff speech, calls himself ワシ.
+- 朝武 安晴 (ともたけ やすはる, Tomotake Yasuharu): Yoshino's father and the shrine's head priest; gentle, hardly ever angry. 僕; calls Masaomi 将臣君.
+- 駒川 みづは (こまかわ みづは, Komagawa Mizuha): no-nonsense doctor who runs the town's clinic. Plain, slightly masculine speech (～だろう, ～かい).
+- 中条 比奈実 (ちゅうじょう ひなみ, Chuujou Hinami): homeroom teacher.
+- 猪谷 心子 (いのたに もとこ, Inotani Motoko): manager at the grandfather's inn.
+"""

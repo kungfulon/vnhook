@@ -20,7 +20,7 @@ web page:
   (勉強 miễn cưỡng means "học").
 * **Study tools:** mark known words, so unknown ones stay underlined; a
   vocabulary deck that keeps each word's sentence and translation; Anki export.
-* **Official translations:** for a game that ships one (Aokana), its English
+* **Official translations:** for a game that ships one (Aokana, Senren＊Banka), its English
   appears under each line. Untick **Translation** (or press T) to keep it
   hidden until you click, so you read the Japanese first. The tutor gets it as
   a reference and points out where the localization departs from the
@@ -82,7 +82,7 @@ quota, so only do this on a network you trust.
   **Explain in context** for a word's meaning in Vietnamese.
 * **Game** picks the profile that gives the tutor background: the setting,
   who narrates, and the cast with readings of their names and how they speak.
-  anemoi, Re:LieF and Aokana come with vnlearn (`vnlearn/profiles/*.toml`, spoiler-free).
+  anemoi, Re:LieF, Aokana and Senren＊Banka come with vnlearn (`vnlearn/profiles/*.toml`, spoiler-free).
   For another game, choose **Custom** and write the notes there, or add a
   `learn/data/profiles/<name>.toml` with a `title` and `notes`. Such a file can
   also replace a built-in profile of the same name.

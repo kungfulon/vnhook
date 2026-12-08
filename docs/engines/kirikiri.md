@@ -17,7 +17,8 @@ plain `data.xp3` / `japanese.xp3` archives.
   `iTVPFunctionExporter` that the core passes to each plugin's `V2Link`.
   The core's call to `V2Link` follows its `GetProcAddress(…, "V2Link")`, so
   the hook searches for that string, then a `push` of an object whose vtable
-  points into code. Through the interface it resolves `TVPExecuteScript` and
+  points into code, or a call to a function returning one (`mov eax, offset
+  …; ret`, after a one-time initialization in Senren＊Banka). Through the interface it resolves `TVPExecuteScript` and
   `TJSCreateNativeClassMethod` by their plugin-ABI names. It defines a native
   function `vnhook_emit()` and runs a script (in `src/hook/kirikiri.cpp`) on
   the game's main thread. That thread owns the `TVPMainWindow` window, which
@@ -47,3 +48,34 @@ kag_name   = name:src
 kag_noname = noname
 kag_choice = choice:label choice3:label choice4:label
 ```
+
+## Yuzusoft's scene files (Senren＊Banka)
+
+Found on the Steam version of Senren＊Banka (`SenrenBanka.exe`, KiriKiri Z
+behind Steam's DRM stub, published by NekoNyan). Yuzusoft's games build on
+KAG with KAGEX, but the story doesn't run from KAG scenario text: it is
+compiled into scene files (`*.ks.scn`, PSB data in `scn.xp3`), and a scene
+player feeds the main conductor one tag per step.
+
+* Each line arrives as one `msg` tag with the whole text: `name` (the
+  character), `disp` (a display name such as 母・都子, when it differs) and
+  `text`. The Steam release adds `language`, the line in every language the
+  game ships, in the order of the global `LanguageTags` (`jp`, `en`, `cn`,
+  `tw`), each with its `text` and, for English and Chinese, the speaker's
+  `disp`. Each option of a choice is a `seladd` tag (`text`, `language`,
+  `selidx`), followed by `select`. Neither goes through `kag.tagHandlers`, so
+  the hook reads them in the main conductor's `onTag`, which it already wraps
+  for KAG games. `scenestart` and `next` tags name the scene file, which
+  becomes `storage`; `line` is -1.
+* The text carries a little markup, undone by `scn_clean` (`src/hook/scn_text.*`):
+  `[し]志[な]那[つ]都` gives each character its reading, and neighbouring
+  readings form one word (志那都《しなつ》); a reading of dots marks emphasis
+  and is dropped. `%138;` … `%;` set a text size, `\n` is a line break and
+  `\%` a percent sign.
+* The game shows two languages at once (the main and the "sub" language in
+  its settings), so the hook hands out the Japanese with the official English
+  and leaves the overlay off. The `msg` tag holds the Japanese whichever
+  language the game shows.
+* Scenes draw no `ch` tags, so the click waits (`p`) that follow their lines
+  hand out nothing, and Senren＊Banka has no `name` or `choice` macros: the
+  KAG side of the hook stays quiet.

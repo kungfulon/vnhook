@@ -82,19 +82,30 @@ bool looks_like_exporter(uint32_t obj, const plat::Range& image, const std::vect
     return in_ranges(code, read_u32(ptr(vt))) && in_ranges(code, read_u32(ptr(vt) + 4));
 }
 
+// The object an accessor returns: `mov eax, offset exporter`, then `ret`,
+// possibly after a `pop`. Re:LieF's is just those two instructions;
+// Senren＊Banka's first runs a one-time initialization.
+uint32_t accessor_result(uint32_t fn, const plat::Range& image, const std::vector<plat::Range>& code) {
+    constexpr uint32_t kScan = 0x30;
+    if (!in_ranges(code, fn) || !plat::readable(ptr(fn), kScan + 7)) return 0;
+    for (const uint8_t* p = ptr(fn); p < ptr(fn) + kScan; ++p) {
+        if (p[0] != 0xB8) continue;
+        const uint8_t* after = p + 5;
+        if (after[0] >= 0x58 && after[0] <= 0x5F) ++after;  // pop reg
+        if (after[0] == 0xC3 && looks_like_exporter(read_u32(p + 1), image, code)) return read_u32(p + 1);
+    }
+    return 0;
+}
+
 // After `push "V2Link"`, the core stores GetProcAddress's result and calls it
 // with its exporter: `push offset exporter` (KiriKiri Z), or the address
-// returned by a `mov eax, offset exporter / ret` accessor.
+// returned by an accessor.
 uint32_t exporter_after(const uint8_t* site, const uint8_t* end, const plat::Range& image,
                         const std::vector<plat::Range>& code) {
     for (const uint8_t* p = site + 5; p + 5 <= end; ++p) {
         if (p[0] == 0x68 && looks_like_exporter(read_u32(p + 1), image, code)) return read_u32(p + 1);
         if (p[0] == 0xE8) {
-            const uint32_t target = addr(p) + 5 + read_u32(p + 1);
-            if (in_ranges(code, target) && plat::readable(ptr(target), 6) && ptr(target)[0] == 0xB8 &&
-                ptr(target)[5] == 0xC3 && looks_like_exporter(read_u32(ptr(target) + 1), image, code)) {
-                return read_u32(ptr(target) + 1);
-            }
+            if (const uint32_t obj = accessor_result(addr(p) + 5 + read_u32(p + 1), image, code)) return obj;
         }
     }
     return 0;

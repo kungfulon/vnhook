@@ -7,9 +7,10 @@ src/common/     portable C++17: UTF-16/8, JSON, HTTP/1.1, sockets, signature sca
 src/hook/       platform.h + platform_win32.cpp: the only OS interface of the hook
                 callhook.*      x86 call-site and entry hooks (stubs emitted as bytes, no inline asm)
                 siglus.*        engine signatures and text/name/choice handlers
-                kirikiri.*      KiriKiri: KAG script hook (TJS), events -> messages
+                kirikiri.*      KiriKiri: KAG script hook (TJS), events -> messages, Yuzusoft scene lines
                 tjs.*           calls into KiriKiri's script engine via its plugin interface
                 kag_text.*      rebuilds KAG messages from per-character events (portable)
+                scn_text.*      undoes the markup of Yuzusoft's scene-file lines (portable)
                 aokana.*        Aokana (Unity): text and choice hooks on its script engine
                 aokana_text.*   splits its multilingual lines and undoes markup (portable)
                 mono.*          Unity's Mono runtime through its embedding API
@@ -20,7 +21,7 @@ src/hook/       platform.h + platform_win32.cpp: the only OS interface of the ho
                 server.*, log.*, hook_main.*, dllmain.cpp
 src/translate/  profile, LLM client (streaming SSE), output clean-up, cache, translator main
 src/inject/     Win32 injector (CreateRemoteThread + LoadLibraryW)
-profiles/       per-game prompt + glossary (anemoi.ini, relief.ini; Aokana needs none)
+profiles/       per-game prompt + glossary (anemoi.ini, relief.ini; Aokana and Senren＊Banka need none)
 config/         default vnhook.ini / vnhook-translate.ini
 ```
 

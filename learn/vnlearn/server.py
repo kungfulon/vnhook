@@ -125,7 +125,7 @@ def create_app(settings: config.Settings | None = None, store: Store | None = No
             return
         name = str(ev.get("name", ""))
         seq = int(ev.get("seq", -1))
-        # The game's own translation, when it ships one (Aokana).
+        # The game's own translation, when it ships one (Aokana, Senren＊Banka).
         official = ev.get("official") if isinstance(ev.get("official"), dict) else {}
         official_text = str(official.get("text", "")).strip()
         official_name = str(official.get("name", ""))

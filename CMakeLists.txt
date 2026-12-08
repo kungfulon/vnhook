@@ -103,6 +103,7 @@ if(VNHOOK_X86_WIN32)
     src/hook/overlay_d3d9.cpp
     src/hook/overlay_dxgi.cpp
     src/hook/overlay_panel.cpp
+    src/hook/scn_text.cpp
     src/hook/server.cpp
     src/hook/siglus.cpp
     src/hook/tjs.cpp)
@@ -143,11 +144,13 @@ if(VNHOOK_BUILD_TESTS)
     tests/test_message.cpp
     tests/test_kag_text.cpp
     tests/test_aokana_text.cpp
+    tests/test_scn_text.cpp
     src/hook/aokana_text.cpp
     src/hook/frame_limit.cpp
     src/hook/kag_text.cpp
     src/hook/message.cpp
-    src/hook/overlay.cpp)
+    src/hook/overlay.cpp
+    src/hook/scn_text.cpp)
   if(VNHOOK_X86_WIN32)
     list(APPEND VNHOOK_TEST_SOURCES tests/test_callhook.cpp ${VNHOOK_HOOK_CORE})
   endif()
