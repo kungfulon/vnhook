@@ -1,0 +1,28 @@
+# Game profile for vnlearn's tutor: background it is given with every request.
+# Speaker labels and the official English spellings come from the game's own
+# script (it ships Japanese, English and Simplified Chinese); character notes
+# from VNDB (v20424, which lists REFLECTION BLUE as a release of Summer
+# Pockets) without spoiler-marked traits or characters, and the premise from
+# VNDB's description and the Steam store page.
+title = "Summer Pockets REFLECTION BLUE (サマーポケッツ リフレクションブルー)"
+notes = """
+Summer drama by Key (VISUAL ARTS), set in present-day Japan. REFLECTION BLUE is the expanded Summer Pockets, adding a new heroine (Shiki) and routes for Miki and Shizuku. Torishirojima (鳥白島, とりしろじま) is a quiet, rural island of about 2,000 people in the Seto Inland Sea (瀬戸内海). Takahara Hairi, a city boy who used to spend every summer at swim practice, comes after an unpleasant incident back home, with his grandmother's recent death as the reason: he spends his summer vacation helping sort out her belongings (遺品整理) in her house and its storehouse (蔵, "storage shed" in the English), where his aunt Kyoko is staying. Island words: long-staying visitors are 渡りの人 ("migratory folks"); the kids hang out at a secret base (秘密基地) on the mountain; 島モンファイト ("Islamon Battle") is their game of catching the island's creatures (島モン) and making them fight; table tennis (卓球) keeps coming up.
+
+Narration is first person by Hairi (俺). Speaker labels are given names; joint lines list several (羽依里・うみ, "Hairi & Umi"). Before someone is named the label describes them (半裸男 "Half-Naked Guy" is Ryoichi, ジャージ男 "Tracksuit Guy" is Tenzen, ちんまい少女 "Tiny Girl" and ハイドロ "Hydro" are Miki), and minor people get roles (島の子供A, 漁師A, 駄菓子屋のおばーちゃん "Candy Store Granny"). The official English (VISUAL ARTS) is a localization that sometimes rewords lines and jokes; it puts family names first and drops long vowels (Ryoichi, Kyoko).
+
+Characters (name, reading, romanization: notes):
+- 鷹原 羽依里 (たかはら はいり, Takahara Hairi): protagonist and narrator, a second-year in high school from the city. Easygoing and kind, a bit down on himself, the sharp-tongued tsukkomi. Casual 俺, polite to adults; calls his aunt 鏡子さん and Miki のみき.
+- 鳴瀬 しろは (なるせ しろは, Naruse Shiroha): island girl his age, cool and shy, often gazing at the sea. Close only to her grandfather and isolated on the island; blunt and tactless with people. 私, short plain sentences that trail off or go silent (……); calls him あなた, later 羽依里.
+- 空門 蒼 (そらかど あお, Sorakado Ao): friendly island girl loved by everyone; works part-time at the candy store (駄菓子屋), goes around with a wild fox(?), Inari, and falls asleep in odd places. Blunt tsukkomi, easily flustered by anything lewd. あたし, feminine ～わよ, ～のよ, ～わね; calls him あんた or 羽依里.
+- 久島 鴎 (くしま かもめ, Kushima Kamome): mysterious girl who, like Hairi, is on the island only for the summer. Drags a big suitcase she won't explain and wanders with an old treasure map, looking for a pirate ship (海賊船). Playful, whimsical, refined. 私, light casual ～だよ, ～だね, ～かな; calls him 羽依里.
+- 紬・ヴェンダース (つむぎ ヴェンダース, Tsumugi Wenders): earnest, honest half-German girl found by the lighthouse (灯台), using her summer to find something she wants to do; keeps usable things that wash ashore. Naive, loves sweets. わたし, polite です/ます to everyone; writes names in katakana (タカハラさん, シズク); says むぎゅ ("Mugyu") when flustered.
+- 野村 美希 (のむら みき, Nomura Miki): small, stoic girl who keeps order as head of the island youth association's (少年団) enforcement section, shooting offenders (often Ryoichi, for stripping) with her modified water gun ハイドログラディエーター改 ("Hydro Gladiator KAI"). Called のみき ("Nomiki"). 私 with stiff, masculine plain speech (～だ, ～だな, ～のか, ～ぞ, うむ); calls him 鷹原 or お前.
+- 水織 静久 (みずおり しずく, Mizuori Shizuku): third-year and student council president of the mainland school the island kids attend; spends her summer on the island with Tsumugi. Relaxed, refined, kind, and openly obsessed with boobs (おっぱい); her first label is the joke name 満月を喰らいし乳房 ("Moon-Devourer Boobies"). 私, gentle feminine ～わ, ～わね, ～かしら, often ♪; calls him 羽依里くん or パイリくん ("Pairi-kun").
+- 加藤 うみ (かとう うみ, Kato Umi): Hairi's second cousin (又従姉妹), an elementary-school girl from Tokyo staying at the house for the summer. Cooks for him, loves fried rice (チャーハン), takes 島モンファイト seriously. Mature for her age and often oddly harsh with him. わたし/私, mostly polite です/ます with blunt scolding; calls him 鷹原さん or 羽依里さん.
+- 神山 識 (かみやま しき, Kamiyama Shiki): travel-loving girl who collects old tales of oni (鬼) around Japan and has come to hear the island's oni legends; sometimes collapses from hunger, and rice balls (おむすび) win her over. Cheerful, loud, tomboyish. Boyish 僕 with a jaunty, old-fashioned swagger (～だぜ, ～かい, ～だい); calls him 羽依里くん or 君.
+- 三谷 良一 (みたに りょういち, Mitani Ryoichi): island boy and Hairi's friend; talkative, loyal, a bit of an idiot, always taking his clothes off. Rough casual 俺 (～だぜ, ～だろ); calls him 羽依里 or お前.
+- 加納 天善 (かのう てんぜん, Kano Tenzen): island boy who looks cool but is obsessed with table tennis and trains at the secret base every day; hot-blooded and strange. 俺, stiff, dramatic speech (～だな, ～のか, うむ, ふむ); calls him 鷹原 or お前.
+- 岬 鏡子 (みさき きょうこ, Misaki Kyoko): Hairi's aunt, his mother's younger sister, sorting the grandmother's many antiques; loves archaeology, forgetful, looks young. 私, soft feminine casual (～わ, ～のよ, ～かしら); calls him 羽依里くん.
+- 鳴瀬 小鳩 (なるせ こばと, Naruse Kobato): Shiroha's grandfather, big, scarred and gruff. ワシ; calls Hairi 小僧.
+- イナリ (Inari): Ao's fox(?), which seems to understand people. Says only ポン ("Pon!").
+"""

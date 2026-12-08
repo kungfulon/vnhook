@@ -23,6 +23,10 @@ def test_builtin_profiles_name_the_cast_with_readings():
     assert riddlejoker["title"].startswith("Riddle Joker")
     for name in ("在原 暁 (ありはら さとる", "在原 七海 (ありはら ななみ", "三司 あやせ", "式部 茉優", "二条院 羽月", "壬生 千咲"):
         assert name in riddlejoker["notes"]
+    sprb = profiles["sprb"]
+    assert sprb["title"].startswith("Summer Pockets REFLECTION BLUE")
+    for name in ("鷹原 羽依里 (たかはら はいり", "鳴瀬 しろは (なるせ しろは", "空門 蒼", "久島 鴎", "紬・ヴェンダース", "加藤 うみ"):
+        assert name in sprb["notes"]
 
 
 def test_selected_profile_or_custom_fields_reach_the_tutor(tmp_path, monkeypatch):
