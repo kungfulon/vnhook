@@ -16,6 +16,8 @@ struct Range {
 
 // Executable sections of the host program image (not of this DLL).
 std::vector<Range> main_code_ranges(std::string& err);
+// The whole mapped image of the host program (headers and all sections).
+Range main_image();
 // File name (UTF-8) of the host program, e.g. "SiglusEngine.exe".
 std::string main_module_name();
 // Directory (UTF-8, trailing separator) of the module containing this code.
@@ -28,7 +30,19 @@ bool patch_code(void* dst, const void* src, size_t n);
 void flush_code(void* p, size_t n);
 // True when [p, p+n) is committed, readable memory.
 bool readable(const void* p, size_t n);
+// True when p is in committed, executable memory.
+bool executable(const void* p);
 
 void debug_output(const std::string& utf8);
+
+struct Window {
+    uintptr_t handle = 0;
+    std::string cls;  // window class name (UTF-8)
+};
+// Top-level windows owned by this process.
+std::vector<Window> process_windows();
+// Runs fn(ctx) on the thread that owns `window` and waits for it to return.
+// False if the window is gone or its thread did not run it.
+bool call_on_window_thread(uintptr_t window, void (*fn)(void*), void* ctx);
 
 } // namespace vnhook::plat

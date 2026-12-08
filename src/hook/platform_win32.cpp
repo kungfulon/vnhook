@@ -37,6 +37,42 @@ HMODULE self_module() {
     return h;
 }
 
+Range image_range(HMODULE h) {
+    auto* base = reinterpret_cast<uint8_t*>(h);
+    if (!base) return {};
+    auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(base);
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE) return {};
+    auto* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
+    if (nt->Signature != IMAGE_NT_SIGNATURE) return {};
+    return {base, nt->OptionalHeader.SizeOfImage};
+}
+
+// call_on_window_thread() subclasses the window once and sends it this
+// message; the original window procedure is kept in a window property.
+const wchar_t kProcProp[] = L"vnhook.proc";
+constexpr WPARAM kCallMagic = 0x766E686B;  // "vnhk"
+
+struct WindowCall {
+    void (*fn)(void*);
+    void* ctx;
+};
+
+UINT call_message() {
+    static const UINT msg = RegisterWindowMessageW(L"vnhook.call");
+    return msg;
+}
+
+LRESULT CALLBACK call_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
+    auto orig = reinterpret_cast<WNDPROC>(GetPropW(w, kProcProp));
+    if (msg == call_message() && wp == kCallMagic) {
+        auto* call = reinterpret_cast<WindowCall*>(lp);
+        call->fn(call->ctx);
+        return 1;
+    }
+    if (msg == WM_NCDESTROY) RemovePropW(w, kProcProp);
+    return orig ? CallWindowProcW(orig, w, msg, wp, lp) : DefWindowProcW(w, msg, wp, lp);
+}
+
 } // namespace
 
 std::vector<Range> main_code_ranges(std::string& err) {
@@ -64,6 +100,10 @@ std::vector<Range> main_code_ranges(std::string& err) {
     }
     if (out.empty()) err = "main module has no executable section";
     return out;
+}
+
+Range main_image() {
+    return image_range(GetModuleHandleW(nullptr));
 }
 
 std::string main_module_name() {
@@ -121,9 +161,55 @@ bool readable(const void* p, size_t n) {
     return true;
 }
 
+bool executable(const void* p) {
+    MEMORY_BASIC_INFORMATION mbi;
+    if (!p || VirtualQuery(p, &mbi, sizeof(mbi)) == 0 || mbi.State != MEM_COMMIT) return false;
+    const DWORD prot = mbi.Protect & 0xFF;
+    return prot == PAGE_EXECUTE_READ || prot == PAGE_EXECUTE_READWRITE || prot == PAGE_EXECUTE_WRITECOPY;
+}
+
 void debug_output(const std::string& utf8) {
     std::u16string w = utf8_to_utf16(utf8);
     OutputDebugStringW(reinterpret_cast<const wchar_t*>(w.c_str()));
+}
+
+std::vector<Window> process_windows() {
+    std::vector<Window> out;
+    EnumWindows(
+        [](HWND w, LPARAM lp) -> BOOL {
+            DWORD pid = 0;
+            GetWindowThreadProcessId(w, &pid);
+            if (pid != GetCurrentProcessId()) return TRUE;
+            wchar_t cls[256];
+            const int n = GetClassNameW(w, cls, 256);
+            Window win;
+            win.handle = reinterpret_cast<uintptr_t>(w);
+            win.cls = narrow(cls, n > 0 ? static_cast<size_t>(n) : 0);
+            reinterpret_cast<std::vector<Window>*>(lp)->push_back(win);
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&out));
+    return out;
+}
+
+bool call_on_window_thread(uintptr_t window, void (*fn)(void*), void* ctx) {
+    HWND w = reinterpret_cast<HWND>(window);
+    if (!IsWindow(w)) return false;
+    // Subclassed once and left in place: another hook may have subclassed
+    // the window after us, so removing ours could break its chain.
+    if (!GetPropW(w, kProcProp)) {
+        auto orig = reinterpret_cast<HANDLE>(GetWindowLongPtrW(w, GWLP_WNDPROC));
+        if (!orig || !SetPropW(w, kProcProp, orig)) return false;
+        auto prev = reinterpret_cast<HANDLE>(
+            SetWindowLongPtrW(w, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&call_proc)));
+        if (!prev) {
+            RemovePropW(w, kProcProp);
+            return false;
+        }
+        if (prev != orig) SetPropW(w, kProcProp, prev);
+    }
+    WindowCall call{fn, ctx};
+    return SendMessageW(w, call_message(), kCallMagic, reinterpret_cast<LPARAM>(&call)) == 1;
 }
 
 } // namespace vnhook::plat

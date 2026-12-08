@@ -92,12 +92,15 @@ if(VNHOOK_X86_WIN32)
     src/hook/dllmain.cpp
     src/hook/frame_limit.cpp
     src/hook/hook_main.cpp
+    src/hook/kag_text.cpp
+    src/hook/kirikiri.cpp
     src/hook/log.cpp
     src/hook/message.cpp
     src/hook/overlay.cpp
     src/hook/overlay_d3d9.cpp
     src/hook/server.cpp
-    src/hook/siglus.cpp)
+    src/hook/siglus.cpp
+    src/hook/tjs.cpp)
   set_target_properties(vnhook PROPERTIES PREFIX "" OUTPUT_NAME vnhook)
   target_link_libraries(vnhook PRIVATE vnhook_common gdi32 user32 winmm)
   add_custom_command(TARGET vnhook POST_BUILD
@@ -118,7 +121,7 @@ if(VNHOOK_X86_WIN32)
     src/hook/platform_win32.cpp)
   target_link_libraries(overlay-preview PRIVATE vnhook_common d3d9 gdi32 user32 winmm)
 elseif(WIN32)
-  message(WARNING "SiglusEngine is 32-bit. Configure with `-A Win32` (MSVC) or an i686 MinGW "
+  message(WARNING "SiglusEngine and KiriKiri are 32-bit. Configure with `-A Win32` (MSVC) or an i686 MinGW "
                   "toolchain to build vnhook.dll and vnhook-inject; only the client and translator are built now.")
 endif()
 
@@ -132,7 +135,9 @@ if(VNHOOK_BUILD_TESTS)
     tests/test_translate.cpp
     tests/test_overlay.cpp
     tests/test_message.cpp
+    tests/test_kag_text.cpp
     src/hook/frame_limit.cpp
+    src/hook/kag_text.cpp
     src/hook/message.cpp
     src/hook/overlay.cpp)
   if(VNHOOK_X86_WIN32)

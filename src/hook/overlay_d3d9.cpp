@@ -69,7 +69,8 @@ FramePacer g_pacer;
 class Renderer {
 public:
     explicit Renderer(const OverlayStyle& s) : style_(s) {}
-    void draw(IDirect3DDevice9* dev);
+    // `src` is Present's source rectangle: the part of the back buffer shown.
+    void draw(IDirect3DDevice9* dev, const RECT* src);
 
 private:
     bool toggle_pressed();
@@ -85,7 +86,7 @@ private:
     OverlayContent content_;
     bool dirty_ = true;
     bool uploaded_ = false;
-    int screen_w_ = 0, screen_h_ = 0;
+    int screen_x_ = 0, screen_y_ = 0, screen_w_ = 0, screen_h_ = 0;  // presented area
     std::vector<uint32_t> pixels_;  // premultiplied A8R8G8B8
     int pw_ = 0, ph_ = 0;
     IDirect3DDevice9* tex_device_ = nullptr;
@@ -117,7 +118,7 @@ bool Renderer::toggle_pressed() {
     return pid == GetCurrentProcessId();
 }
 
-void Renderer::draw(IDirect3DDevice9* dev) {
+void Renderer::draw(IDirect3DDevice9* dev, const RECT* src) {
     if (toggle_pressed()) visible_ = !visible_;
     if (overlay_model().changed_since(version_, content_)) dirty_ = true;
     if (!visible_ || content_.empty()) return;
@@ -129,9 +130,16 @@ void Renderer::draw(IDirect3DDevice9* dev) {
         bb->Release();
         return;
     }
-    if (static_cast<int>(desc.Width) != screen_w_ || static_cast<int>(desc.Height) != screen_h_) {
-        screen_w_ = static_cast<int>(desc.Width);
-        screen_h_ = static_cast<int>(desc.Height);
+    // KiriKiri Z renders into a desktop-sized back buffer and presents only
+    // the window-sized corner of it.
+    RECT area{0, 0, static_cast<LONG>(desc.Width), static_cast<LONG>(desc.Height)};
+    if (src) IntersectRect(&area, &area, src);
+    if (IsRectEmpty(&area)) area = {0, 0, static_cast<LONG>(desc.Width), static_cast<LONG>(desc.Height)};
+    screen_x_ = area.left;
+    screen_y_ = area.top;
+    if (area.right - area.left != screen_w_ || area.bottom - area.top != screen_h_) {
+        screen_w_ = area.right - area.left;
+        screen_h_ = area.bottom - area.top;
         dirty_ = true;
     }
     if (dev != tex_device_) {
@@ -148,7 +156,7 @@ void Renderer::draw(IDirect3DDevice9* dev) {
         int y = static_cast<int>(std::lround(style_.y * screen_h_));
         if (style_.anchor_bottom) y -= ph_;
         y = std::max(0, std::min(y, screen_h_ - ph_));
-        render(dev, bb, x, y);
+        render(dev, bb, screen_x_ + x, screen_y_ + y);
     }
     bb->Release();
 }
@@ -388,7 +396,7 @@ VNHOOK_ALIGN_STACK HRESULT STDMETHODCALLTYPE hooked_present(IDirect3DDevice9* de
     if (dev == *g_slot) {
         if (g_draw_panel) {
             try {
-                g_renderer->draw(dev);
+                g_renderer->draw(dev, src);
             } catch (...) {
             }
         }
@@ -403,7 +411,10 @@ VNHOOK_ALIGN_STACK HRESULT STDMETHODCALLTYPE hooked_present(IDirect3DDevice9* de
 void attach_loop() {
     void* const hook = reinterpret_cast<void*>(&hooked_present);
     for (;;) {
-        auto* dev = static_cast<IDirect3DDevice9*>(*const_cast<void* const volatile*>(g_slot));
+        // The slot may be a field of a heap object (KiriKiri's draw device).
+        auto* dev = plat::readable(g_slot, sizeof(void*))
+                        ? static_cast<IDirect3DDevice9*>(*const_cast<void* const volatile*>(g_slot))
+                        : nullptr;
         if (dev && plat::readable(dev, sizeof(void*))) {
             void** vt = *reinterpret_cast<void***>(dev);
             if (plat::readable(vt + kPresentSlot, sizeof(void*)) && vt[kPresentSlot] != hook) {
@@ -423,7 +434,40 @@ void attach_loop() {
     }
 }
 
+constexpr int kDeviceMethods = 119;  // IDirect3DDevice9
+const GUID kIidDevice9 = {0xd0223b96, 0xbf7a, 0x43fd, {0x92, 0xbd, 0xa4, 0x3b, 0x0d, 0x82, 0xb9, 0xeb}};
+
+// A COM object whose vtable is long enough to be a device. Read-only: a
+// method of an unknown C++ object must not be called. Hooks such as Steam's
+// overlay may move the vtable or some of its entries out of d3d9.dll.
+bool may_be_device(const void* p) {
+    if (!plat::readable(p, sizeof(void*))) return false;
+    void* const* vt = *static_cast<void* const* const*>(p);
+    if (!plat::readable(vt, kDeviceMethods * sizeof(void*))) return false;
+    for (int i = 0; i < kDeviceMethods; ++i) {
+        if (!plat::executable(vt[i])) return false;
+    }
+    return true;
+}
+
 } // namespace
+
+void* const* find_d3d9_device_field(const void* object, size_t size) {
+    if (!plat::readable(object, size)) return nullptr;
+    auto* fields = static_cast<void* const*>(object);
+    for (size_t i = 0; i < size / sizeof(void*); ++i) {
+        if (!may_be_device(fields[i])) continue;
+        // Textures and other d3d9 objects can pass the vtable test; only a
+        // device answers to IDirect3DDevice9.
+        auto* unknown = static_cast<IUnknown*>(fields[i]);
+        void* dev = nullptr;
+        if (SUCCEEDED(unknown->QueryInterface(kIidDevice9, &dev)) && dev) {
+            static_cast<IUnknown*>(dev)->Release();
+            return fields + i;
+        }
+    }
+    return nullptr;
+}
 
 bool start_overlay_renderer(void* const* device_slot, const OverlayStyle& style, int frame_limit, std::string& err) {
     if (!device_slot) {

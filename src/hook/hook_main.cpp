@@ -3,6 +3,7 @@
 #include "../common/config.h"
 #include "../common/json.h"
 #include "frame_limit.h"
+#include "kirikiri.h"
 #include "log.h"
 #include "overlay.h"
 #include "overlay_renderer.h"
@@ -54,28 +55,42 @@ void hook_main() {
 
     // Leaked on purpose: hooks may fire until the process exits.
     auto* out = new Broadcaster();
-    InstallReport rep = install_siglus_hooks(*out);
-    // The overlay and the frame limiter share the Present hook.
-    if ((style.enabled || frame_limit > 0) && rep.d3d_device_slot) {
-        std::string err;
-        if (start_overlay_renderer(rep.d3d_device_slot, style, frame_limit, err)) {
-            if (style.enabled) rep.installed.push_back("overlay");
-            if (frame_limit > 0) log_line("frame limit: " + std::to_string(frame_limit) + " fps");
-        } else {
-            rep.errors.push_back("overlay: " + err);
+    auto set_hello = [out, module](const InstallReport& rep) {
+        out->set_hello(JsonObjectWriter()
+                           .str("type", "hello")
+                           .num("protocol", kProtocolVersion)
+                           .str("engine", rep.engine)
+                           .str("module", module)
+                           .raw("hooks", json_array(rep.installed))
+                           .raw("errors", json_array(rep.errors))
+                           .line());
+    };
+    auto finish = [set_hello, style, frame_limit](InstallReport rep) {
+        // The overlay and the frame limiter share the Present hook.
+        if ((style.enabled || frame_limit > 0) && rep.d3d_device_slot) {
+            std::string err;
+            if (start_overlay_renderer(rep.d3d_device_slot, style, frame_limit, err)) {
+                if (style.enabled) rep.installed.push_back("overlay");
+                if (frame_limit > 0) log_line("frame limit: " + std::to_string(frame_limit) + " fps");
+            } else {
+                rep.errors.push_back("overlay: " + err);
+            }
         }
-    }
-    for (const auto& h : rep.installed) log_line("hooked " + h);
-    for (const auto& e : rep.errors) log_line("error: " + e);
+        for (const auto& h : rep.installed) log_line("hooked " + h);
+        for (const auto& e : rep.errors) log_line("error: " + e);
+        set_hello(rep);
+    };
 
-    out->set_hello(JsonObjectWriter()
-                       .str("type", "hello")
-                       .num("protocol", kProtocolVersion)
-                       .str("engine", "SiglusEngine")
-                       .str("module", module)
-                       .raw("hooks", json_array(rep.installed))
-                       .raw("errors", json_array(rep.errors))
-                       .line());
+    if (is_kirikiri()) {
+        // Installed from the game's main thread once its scripts run.
+        InstallReport pending;
+        pending.engine = "KiriKiri";
+        pending.errors.push_back("hooks not installed yet: waiting for the game's scripts");
+        set_hello(pending);
+        install_kirikiri_hooks(*out, parse_kag_config(cfg["kag_name"], cfg["kag_noname"], cfg["kag_choice"]), finish);
+    } else {
+        finish(install_siglus_hooks(*out));
+    }
     out->set_message_handler(on_client_message);
 
     std::string err;

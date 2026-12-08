@@ -1,20 +1,24 @@
 # vnhook
 
-Text hook and live translator for **SiglusEngine** visual novels. A DLL loaded
-into the game captures every displayed line (with its speaker) and choice. A
+Text hook and live translator for **SiglusEngine** and **KiriKiri** (KAG)
+visual novels. A DLL loaded into the game captures every displayed line (with
+its speaker) and choice. A
 translator sends them to an LLM (local, or a hosted API such as OpenAI), and the
 English appears **inside the game window**, drawn into the game's own Direct3D
 frames, just above the message box.
 
 ```
 SiglusEngine.exe ── vnhook.dll ──TCP 127.0.0.1:47100──  vnhook-translate ──HTTP(S)──  LM Studio
+(or a KiriKiri game)
    (hooks text,        │  JSON lines both ways            (prompt, context,          or any OpenAI-
     draws overlay) ◀───┘                                    cache, glossary)          compatible API
 ```
 
-Built against SiglusEngine **1.1.141.3** (`anemoi`, Key/VISUAL ARTS). Other builds
-are located by byte signatures and may work. If they don't, `vnhook.log` says
-which hook failed.
+Built against SiglusEngine **1.1.141.3** (`anemoi`, Key/VISUAL ARTS) and KiriKiri Z
+**1.3.3.7** (`Re:LieF 〜親愛なるあなたへ〜`, Steam). Other SiglusEngine builds are
+located by byte signatures and may work. Other KiriKiri games work if they run
+their scenario on KAG (see [KiriKiri](#how-the-kirikiri-hook-works)). If
+something doesn't, `vnhook.log` says which hook failed.
 
 ## Quick start (Windows)
 
@@ -28,6 +32,7 @@ cd build\bin\Release
    or set `LM_API_TOKEN`. Leave it empty if LM Studio doesn't require auth.
    For a hosted API instead, see [Hosted APIs](#hosted-apis-openai-and-others).
 2. Start the game, then `vnhook-inject` (attaches to the running `SiglusEngine.exe`).
+   For a KiriKiri game, name its program: `vnhook-inject --name ReLieF.exe`.
 3. Run `vnhook-translate`. Lines are translated as they appear. Press **F9** in
    the game to hide or show the panel.
 
@@ -51,6 +56,9 @@ src/common/     portable C++17: UTF-16/8, JSON, HTTP/1.1, sockets, signature sca
 src/hook/       platform.h + platform_win32.cpp: the only OS interface of the hook
                 callhook.*      x86 call-site hooks (stubs emitted as bytes, no inline asm)
                 siglus.*        engine signatures and text/name/choice handlers
+                kirikiri.*      KiriKiri: KAG script hook (TJS), events -> messages
+                tjs.*           calls into KiriKiri's script engine via its plugin interface
+                kag_text.*      rebuilds KAG messages from per-character events (portable)
                 overlay.*       what the panel shows (portable model + style)
                 overlay_d3d9.cpp  Direct3D 9 Present hook + GDI text rasterizer
                 server.*, log.*, hook_main.*, dllmain.cpp
@@ -236,7 +244,7 @@ overlay_font = Segoe UI
 overlay_font_size = 0.034   ; text height, fraction of screen height
 overlay_width = 0.78
 overlay_anchor = bottom     ; panel's bottom edge at overlay_y (or top edge with "top")
-overlay_y = 0.70            ; just above anemoi's message window
+overlay_y = 0.70            ; just above anemoi's message window (0.65 for Re:LieF)
 overlay_opacity = 0.75
 overlay_toggle_key = F9     ; F1-F24, a letter/digit, 0x.., or none
 overlay = 1                 ; 0 disables the overlay entirely
@@ -292,11 +300,13 @@ Client → hook (shown in the overlay if `seq` is still on screen):
   after an inline pause. It replaces that message rather than following it.
 * `name` is the speaker set just before the line, or `""` for narration.
 * `scene`/`line` identify the message (scene number and read-flag index) and
-  are stable across playthroughs. They are `-1` if unavailable.
+  are stable across playthroughs. They are `-1` if unavailable. KiriKiri has
+  no scene numbers: there `scene` is `-1`, `line` is the line in the scenario
+  file and `storage` names the file (`"storage":"script/1_5.ks"`).
 * `index` counts options within one choice menu.
 * A client that connects mid-game first gets `hello`, then the last `text` line.
 
-## How the text hook works
+## How the SiglusEngine hook works
 
 Found by static analysis of `SiglusEngine.exe` 1.1.141.3 (addresses for the
 unrelocated image at 0x400000):
@@ -332,9 +342,63 @@ another build, find the `0x31`/`0x32` cases in the interpreter (search for the
 `imul …, 7087h` string decoder) and update the patterns in
 `src/hook/siglus.cpp`.
 
+## How the KiriKiri hook works
+
+Found on `ReLieF.exe` (KiriKiri Z 1.3.3.7, behind Steam's DRM stub, so the code
+is read from memory rather than from the file). The game's own scripts are in
+plain `data.xp3` / `japanese.xp3` archives.
+
+* KiriKiri games run their scenario on **KAG**, a framework written in TJS (the
+  engine's script language) that ships with each game. The `KAGParser` plugin
+  expands macros and turns each scenario line into tags. The conductor hands
+  each tag to a function in `kag.tagHandlers`. Text is drawn one character per
+  `ch` tag, and a message ends with a click wait (`[l]` or `[p]`).
+* Speakers and choices are up to the game. Re:LieF shows a name *image* for
+  `@name src=日向子` and draws choice buttons for `@choice label="賛成"`, so
+  neither appears as text. While a macro's tags run, the conductor's
+  `macroParams` holds that call's arguments, so the hook reads them there.
+* vnhook doesn't patch engine code. It finds the core's plugin interface, the
+  `iTVPFunctionExporter` that the core passes to each plugin's `V2Link`.
+  The core's call to `V2Link` follows its `GetProcAddress(…, "V2Link")`, so
+  the hook searches for that string, then a `push` of an object whose vtable
+  points into code. Through the interface it resolves `TVPExecuteScript` and
+  `TJSCreateNativeClassMethod` by their plugin-ABI names. It defines a native
+  function `vnhook_emit()` and runs a script (in `src/hook/kirikiri.cpp`) on
+  the game's main thread. That thread owns the `TVPMainWindow` window, which
+  vnhook subclasses to get a call onto it.
+* The script wraps `ch`/`graph`/`hch`/`ruby`/`r`/`l`/`p`/`cm`/`ct`/`er` and the
+  main conductor's `onTag`, and forwards events. A `ch` that returns -5 or -3
+  wasn't drawn yet and will run again, so it isn't counted. Only text on the
+  front page counts, and only from the scenario, not a menu. Saves don't
+  change: they store the conductor's state and macros, not the handlers.
+* The first character of a message comes with the rest of its scenario line
+  (`curLineStr` from `curPos`). `KagText` (`src/hook/kag_text.*`) parses it
+  (`[rb text=…]` becomes `base《reading》`; emphasis dots are dropped), so the
+  whole line is published before it has finished typing out. At the click wait
+  it checks the drawn text and sends an `update` if it differs.
+* The overlay uses the draw device behind `kag.drawDevice.interface`. Its
+  `IDirect3DDevice9*` field is the pointer whose vtable has 119 executable
+  entries and that answers `QueryInterface(IID_IDirect3DDevice9)` (+0x44 on
+  this build). KiriKiri Z renders into a desktop-sized back buffer and presents
+  only the window-sized corner of it, so the panel is laid out in `Present`'s
+  source rectangle.
+
+Other KAG games need only their macro names, set in `vnhook.ini` as
+`macro:attribute` lists (`none` turns one off). The defaults match Re:LieF:
+
+```
+kag_name   = name:src
+kag_noname = noname
+kag_choice = choice:label choice3:label choice4:label
+```
+
 ## Limitations
 
 * Text drawn other ways (images, movies, custom object strings) isn't captured.
+* KiriKiri: speakers and choices are captured only through macros listed in
+  `kag_name` / `kag_choice`. Choices made of KAG text links (`[link]…[endlink]`)
+  arrive as text. A line already on screen when the hook is injected is
+  skipped; capture starts with the next one.
 * The DLL stays loaded until the game exits. Restart the game to load a new
   build.
 * Even the 14B misreads some lines: puns (馬だけに), insults with imagery

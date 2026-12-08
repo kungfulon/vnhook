@@ -98,7 +98,7 @@ bool inject(DWORD pid, const std::wstring& dll) {
     IsWow64Process(GetCurrentProcess(), &self_wow);
     IsWow64Process(proc, &target_wow);
     if (self_wow != target_wow) {
-        say("target process bitness differs from vnhook-inject; SiglusEngine is 32-bit, use the 32-bit build");
+        say("target process bitness differs from vnhook-inject; the supported engines are 32-bit, use the 32-bit build");
         CloseHandle(proc);
         return false;
     }

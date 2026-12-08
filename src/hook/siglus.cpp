@@ -252,6 +252,7 @@ bool install(uint8_t* site, SiteCtx* ctx, const char* id, InstallReport& rep) {
 
 InstallReport install_siglus_hooks(Broadcaster& out) {
     InstallReport rep;
+    rep.engine = "SiglusEngine";
     g_out = &out;
 
     std::string err;
