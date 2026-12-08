@@ -266,10 +266,11 @@ void publish_choice(const std::string& option, const std::string& official = std
     g_out->publish(w.line());
 }
 
-// A scene file's English, if it has any.
+// A scene file's English, if it has any. Riddle Joker's scene files also hold
+// unused copies of some menus whose English is "(Translate/en)<the Japanese>".
 std::string scn_english(const std::u16string& name, const std::u16string& text, bool with_name) {
     const std::string en = scn_clean(text);
-    if (en.empty()) return std::string();
+    if (en.empty() || en.rfind("(Translate/", 0) == 0) return std::string();
     JsonObjectWriter w;
     w.str("lang", "en");
     if (with_name) w.str("name", scn_clean(name));

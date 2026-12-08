@@ -42,7 +42,7 @@ panel follows at once.
 Senren＊Banka shows Japanese and English together by itself (its main and
 sub text language), so there is no panel and no translator:
 `vnhook-inject --name SenrenBanka.exe` and [vnlearn](vnlearn/guide.md) are all
-it takes.
+it takes. Riddle Joker is the same, with `--name RiddleJoker.exe`.
 
 The model and profile in `vnhook-translate.ini` default to
 `shisa-v2.1-unphi4-14b-i1` (see [Model](translation.md#model)) and `profiles/anemoi.ini`. For
@@ -54,7 +54,7 @@ It attaches to the running game, or starts Re:LieF through Steam, injects the
 hook, and opens the vnlearn page (setting vnlearn up on first use). Then it
 runs the translator with the game's profile in that window. Closing the game
 stops the translator and vnlearn, and Ctrl-C stops them while the game keeps
-running. Options: `-Game anemoi`, `-Game aokana`, `-Game senren` (these two: no translator), `-Exe PATH` to launch a non-Steam game,
+running. Options: `-Game anemoi`, `-Game aokana`, `-Game senren`, `-Game riddlejoker` (the last three: no translator), `-Exe PATH` to launch a non-Steam game,
 `-Model`, `-Config`, `-NoTranslator`, `-NoLearn`. Logs and transcripts go to
 `%LOCALAPPDATA%\vnhook\logs`.
 
@@ -62,7 +62,7 @@ running. Options: `-Game anemoi`, `-Game aokana`, `-Game senren` (these two: no 
 
 | Target | Platform | Purpose |
 |---|---|---|
-| `vnhook.dll` | Win32 x86 (Windows or Wine; Aokana and Senren＊Banka tested on Windows only) | Hooks text, serves the feed, draws the in-game overlay |
+| `vnhook.dll` | Win32 x86 (Windows or Wine; Aokana and Yuzusoft's games tested on Windows only) | Hooks text, serves the feed, draws the in-game overlay |
 | `vnhook-inject.exe` | Win32 x86 (Windows or Wine) | Loads the DLL into a running or newly launched game |
 | `vnhook-translate` | Windows, Linux, macOS | Translates the feed with an OpenAI-compatible LLM |
 | `vnhook-client` | Windows, Linux, macOS | Prints the raw feed (optionally to a file / clipboard) |

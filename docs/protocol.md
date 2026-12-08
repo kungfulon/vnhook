@@ -28,8 +28,8 @@ Client → hook (shown in the overlay if `seq` is still on screen):
   file and `storage` names the file (`"storage":"script/1_5.ks"`).
 * `index` counts options within one choice menu.
 * `official` is the game's own translation, for games that ship one (Aokana,
-  Senren＊Banka): `text` and `name` stay Japanese, and `official` holds the
+  Senren＊Banka, Riddle Joker): `text` and `name` stay Japanese, and `official` holds the
   English (`name` only on text lines). Aokana's hook shows it in the overlay;
-  Senren＊Banka shows it itself. `vnhook-translate` doesn't translate these
+  the Yuzusoft games show it themselves. `vnhook-translate` doesn't translate these
   lines again. It writes them to its transcript and keeps them as context.
 * A client that connects mid-game first gets `hello`, then the last `text` line.

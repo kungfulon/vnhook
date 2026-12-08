@@ -7,8 +7,8 @@
   skipped; capture starts with the next one.
 * The DLL stays loaded until the game exits. Restart the game to load a new
   build.
-* Senren＊Banka: only the Steam version on Windows was tested. Other
-  Yuzusoft games with scene files should work the same way; without an
+* Senren＊Banka and Riddle Joker: only the Steam versions on Windows were
+  tested. Other Yuzusoft games with scene files should work the same way; without an
   official English their lines go to the translator, and the overlay on
   their draw device is untested. Injected in the middle of a scene, the hook
   sends an empty `storage` until the story moves to another scene file.

@@ -12,6 +12,7 @@ an AI tutor.
 | Re:LieF 〜親愛なるあなたへ〜 | KiriKiri Z (KAG) | LLM translation |
 | Aokana - Four Rhythms Across the Blue (Steam) | Unity (Mono) | the game's official translation, beside the Japanese |
 | Senren＊Banka (Steam) | KiriKiri Z (Yuzusoft's scene files) | the game's own: it shows Japanese and English together; the hook hands both to vnlearn |
+| Riddle Joker (Steam) | KiriKiri Z (Yuzusoft's scene files) | the same as Senren＊Banka |
 
 Start with [Getting started](docs/getting-started.md); the rest is in
 [docs](docs/README.md).

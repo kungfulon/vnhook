@@ -9,6 +9,7 @@ the translator and vnlearn; Ctrl-C stops them and leaves the game running.
                                              overlay, so no translator
   tools\play-windows.cmd -Game senren        Senren*Banka through Steam: the game shows its own
                                              English, so no translator and no overlay
+  tools\play-windows.cmd -Game riddlejoker   Riddle Joker through Steam, the same way
   tools\play-windows.cmd -Exe D:\Games\x\SiglusEngine.exe -Game anemoi
   tools\play-windows.cmd -Model gpt-5.4-mini -Config D:\vnhook-openai.ini
   tools\play-windows.cmd -NoTranslator       game, hook and vnlearn only
@@ -19,7 +20,7 @@ with the game's profile from profiles\. Logs and transcripts go to
 %LOCALAPPDATA%\vnhook\logs; the hook writes vnhook.log next to vnhook.dll.
 #>
 param(
-    [ValidateSet('relief', 'anemoi', 'aokana', 'senren')] [string] $Game = 'relief',
+    [ValidateSet('relief', 'anemoi', 'aokana', 'senren', 'riddlejoker')] [string] $Game = 'relief',
     [string] $Exe,           # launch this program through the injector (not for Steam games)
     [string] $Model,         # translator --model
     [string] $Config,        # translator --config (another vnhook-translate.ini)
@@ -35,6 +36,7 @@ $games = @{
     # These ship the Japanese script with an official English translation.
     aokana = @{ Process = 'Aokana'; SteamApp = 1044620; Profile = $null }
     senren = @{ Process = 'SenrenBanka'; SteamApp = 1144400; Profile = $null }
+    riddlejoker = @{ Process = 'RiddleJoker'; SteamApp = 1277930; Profile = $null }
 }
 $preset = $games[$Game]
 $repo = Split-Path -Parent $PSScriptRoot

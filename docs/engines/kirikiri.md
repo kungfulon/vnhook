@@ -79,3 +79,9 @@ player feeds the main conductor one tag per step.
 * Scenes draw no `ch` tags, so the click waits (`p`) that follow their lines
   hand out nothing, and Senren＊Banka has no `name` or `choice` macros: the
   KAG side of the hook stays quiet.
+
+Riddle Joker (Steam) works the same way. Its scene files store a line
+without the separate display name, but the `msg` tag the scene player builds
+looks the same. They also hold unused copies of some menus whose English is
+`(Translate/en)` followed by the Japanese; the hook never passes such a
+placeholder on as the official English.
