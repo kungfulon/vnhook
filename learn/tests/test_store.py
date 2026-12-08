@@ -41,3 +41,19 @@ def test_deck_upsert_and_tsv(tmp_path):
     assert tsv[1].startswith("風\tかぜ\twind\t<b>風</b>が強い")
     s.delete_card(deck[0]["id"])
     assert len(s.deck()) == 1
+
+
+def test_official_translation_and_older_databases(tmp_path):
+    import sqlite3
+    path = tmp_path / "old.db"
+    con = sqlite3.connect(path)  # the line table as the first release made it
+    con.execute("CREATE TABLE line(id INTEGER PRIMARY KEY, seq INTEGER, kind TEXT, name TEXT, text TEXT, "
+                "scene INTEGER, line_no INTEGER, created REAL)")
+    con.execute("INSERT INTO line(seq, kind, name, text) VALUES(1, 'text', '', '風が強い')")
+    con.commit()
+    con.close()
+    s = Store(path)
+    assert s.line(1)["official"] == "" and s.line(1)["official_name"] == ""
+    i = s.add_line("text", "葵", "「はい、そこまで！！」", seq=2, official="And that's it!", official_name="Aoi")
+    assert s.line(i)["official"] == "And that's it!" and s.line(i)["official_name"] == "Aoi"
+    Store(path)  # opening it again changes nothing

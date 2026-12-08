@@ -125,6 +125,10 @@ def create_app(settings: config.Settings | None = None, store: Store | None = No
             return
         name = str(ev.get("name", ""))
         seq = int(ev.get("seq", -1))
+        # The game's own translation, when it ships one (Aokana).
+        official = ev.get("official") if isinstance(ev.get("official"), dict) else {}
+        official_text = str(official.get("text", "")).strip()
+        official_name = str(official.get("name", ""))
         if kind == "text" and ev.get("update") and state["last_text_id"]:
             line_id = state["last_text_id"]
             store.update_line_text(line_id, text, seq)
@@ -133,7 +137,8 @@ def create_app(settings: config.Settings | None = None, store: Store | None = No
             if recent and recent[0]["kind"] == kind and recent[0]["text"] == text and recent[0]["name"] == name:
                 line_id = recent[0]["id"]  # the hook replays the current line on reconnect
             else:
-                line_id = store.add_line(kind, name, text, seq, int(ev.get("scene", -1)), int(ev.get("line", -1)))
+                line_id = store.add_line(kind, name, text, seq, int(ev.get("scene", -1)), int(ev.get("line", -1)),
+                                         official_text, official_name)
         if kind == "text":
             state["last_text_id"] = line_id
         line = get_line(line_id)

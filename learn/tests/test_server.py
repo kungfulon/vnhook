@@ -87,6 +87,24 @@ def test_explain_is_cached_and_uses_context(env):
     assert len(backend.calls) == 2
 
 
+def test_official_translation_reaches_the_page_and_the_tutor(env):
+    client, app, backend, _ = env
+    feed(client, app, {"type": "text", "seq": 1, "name": "葵", "text": "「あと５秒！」",
+                       "official": {"lang": "en", "name": "Aoi", "text": "Five seconds left!"}})
+    feed(client, app, {"type": "text", "seq": 2, "name": "葵", "text": "「はい、そこまで！！」",
+                       "official": {"lang": "en", "name": "Aoi", "text": "And that's it!"}})
+    feed(client, app, {"type": "choice", "seq": 3, "index": 0, "text": "声をかける",
+                       "official": {"lang": "en", "text": "Call out to her"}})
+    lines = client.get("/api/lines").json()
+    assert [(l["official_name"], l["official"]) for l in lines] == [
+        ("Aoi", "Five seconds left!"), ("Aoi", "And that's it!"), ("", "Call out to her")]
+    client.post(f"/api/lines/{lines[1]['id']}/explain", json={})
+    system, prompt, _ = backend.calls[-1]
+    assert "【葵】 「はい、そこまで！！」 (official: And that's it!)" in prompt
+    assert "【葵】 「あと５秒！」 (official: Five seconds left!)" in prompt  # context
+    assert "official English translation" in system
+
+
 def test_word_ask_known_deck(env):
     client, app, backend, _ = env
     feed(client, app, {"type": "text", "name": "", "text": "町の学童保育所"})

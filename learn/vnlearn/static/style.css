@@ -80,6 +80,8 @@ button.pill.on { color: var(--green); border-color: var(--green); }
 .speaker { font-weight: 700; color: var(--accent); font-family: var(--jp); }
 .line-text { font-family: var(--jp); font-size: 30px; line-height: 2.15; letter-spacing: .02em; word-break: break-all; min-height: 70px; }
 .line-text.small-text { font-size: 24px; }
+.official { margin-top: 4px; color: var(--muted); font-size: 16px; line-height: 1.5; }
+.official-name { color: var(--accent); font-weight: 600; margin-right: .5em; }
 .line-actions { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 .w { border-radius: 4px; padding: 0 1px; transition: background .12s; }
 .w.c { cursor: pointer; }

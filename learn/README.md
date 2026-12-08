@@ -20,6 +20,11 @@ web page:
   (勉強 miễn cưỡng means "học").
 * **Study tools:** mark known words, so unknown ones stay underlined; a
   vocabulary deck that keeps each word's sentence and translation; Anki export.
+* **Official translations:** for a game that ships one (Aokana), its English
+  appears under each line. Untick **Translation** (or press T) to keep it
+  hidden until you click, so you read the Japanese first. The tutor gets it as
+  a reference and points out where the localization departs from the
+  Japanese, and deck cards take it as the sentence translation.
 
 The AI tutor runs on whichever of these you have:
 
@@ -56,7 +61,8 @@ Windows can't replace a database that is open.
 
 The page follows the game live. Click a word to see it in the dictionary panel.
 **Explain line** asks the tutor; **Auto-explain** does that for every new line.
-Keys: ← → move through history, E explain, F toggle furigana, L back to live.
+Keys: ← → move through history, E explain, F toggle furigana, T toggle the
+official translation, L back to live.
 Without the game, paste a line under "Paste a line manually".
 
 `python -m vnlearn --host 0.0.0.0` serves the page to other devices, e.g. a
@@ -76,7 +82,7 @@ quota, so only do this on a network you trust.
   **Explain in context** for a word's meaning in Vietnamese.
 * **Game** picks the profile that gives the tutor background: the setting,
   who narrates, and the cast with readings of their names and how they speak.
-  anemoi and Re:LieF come with vnlearn (`vnlearn/profiles/*.toml`, spoiler-free).
+  anemoi, Re:LieF and Aokana come with vnlearn (`vnlearn/profiles/*.toml`, spoiler-free).
   For another game, choose **Custom** and write the notes there, or add a
   `learn/data/profiles/<name>.toml` with a `title` and `notes`. Such a file can
   also replace a built-in profile of the same name.
@@ -126,5 +132,5 @@ vnhook.dll ──TCP──▶ feed.py ──▶ store.py (SQLite) ──▶ serv
 * `llm/anthropic_api.py` uses the official SDK with `output_config.format`.
   `llm/openai_api.py` sends `response_format: json_schema`.
 
-Tests: `.venv/Scripts/python.exe -m pytest` (77 tests: analysis, Hán Việt, storage, each
+Tests: `.venv/Scripts/python.exe -m pytest` (79 tests: analysis, Hán Việt, storage, each
 backend against a fake, the HTTP API, the feed, game profiles).

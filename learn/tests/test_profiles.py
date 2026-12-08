@@ -11,6 +11,10 @@ def test_builtin_profiles_name_the_cast_with_readings():
     assert "淡雪 陽彩 (あわゆき ひいろ" in anemoi["notes"] and "速川 六花 (はやかわ りっか" in anemoi["notes"]
     for name in ("新田 司 (にった つかさ", "箒木 日向子 (ははきぎ ひなこ", "海蔵 もも", "大舘 流花", "ミリャ", "佐藤 理人"):
         assert name in relief["notes"]
+    aokana = profiles["aokana"]
+    assert aokana["title"].startswith("Aokana")
+    for name in ("日向 晶也 (ひなた まさや", "倉科 明日香 (くらしな あすか", "鳶沢 みさき", "有坂 真白", "市ノ瀬 莉佳", "各務 葵"):
+        assert name in aokana["notes"]
 
 
 def test_selected_profile_or_custom_fields_reach_the_tutor(tmp_path, monkeypatch):

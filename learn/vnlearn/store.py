@@ -14,7 +14,8 @@ from pathlib import Path
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS line(
     id INTEGER PRIMARY KEY, seq INTEGER, kind TEXT, name TEXT, text TEXT,
-    scene INTEGER, line_no INTEGER, created REAL);
+    scene INTEGER, line_no INTEGER, created REAL,
+    official TEXT NOT NULL DEFAULT '', official_name TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS explanation(
     key TEXT PRIMARY KEY, kind TEXT, backend TEXT, result TEXT, created REAL);
 CREATE TABLE IF NOT EXISTS chat(
@@ -25,6 +26,11 @@ CREATE TABLE IF NOT EXISTS deck(
     translation TEXT, note TEXT, line_id INTEGER, created REAL, UNIQUE(word, sentence));
 CREATE TABLE IF NOT EXISTS known(lemma TEXT PRIMARY KEY, created REAL);
 """
+
+# Columns added since the first release, for databases created before them.
+MIGRATIONS = {
+    "line": [("official", "TEXT NOT NULL DEFAULT ''"), ("official_name", "TEXT NOT NULL DEFAULT ''")],
+}
 
 
 def text_key(*parts: str) -> str:
@@ -39,6 +45,11 @@ class Store:
         self._lock = threading.Lock()
         with self._lock:
             self._con.executescript(SCHEMA)
+            for table, columns in MIGRATIONS.items():
+                have = {r["name"] for r in self._con.execute(f"PRAGMA table_info({table})")}
+                for name, decl in columns:
+                    if name not in have:
+                        self._con.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
             self._con.commit()
 
     def _exec(self, sql: str, args: tuple = ()) -> sqlite3.Cursor:
@@ -52,10 +63,13 @@ class Store:
             return [dict(r) for r in self._con.execute(sql, args).fetchall()]
 
     # --- lines --------------------------------------------------------------
-    def add_line(self, kind: str, name: str, text: str, seq: int = -1, scene: int = -1, line_no: int = -1) -> int:
+    def add_line(self, kind: str, name: str, text: str, seq: int = -1, scene: int = -1, line_no: int = -1,
+                 official: str = "", official_name: str = "") -> int:
+        """`official` is the game's own translation of the line, when it ships one."""
         cur = self._exec(
-            "INSERT INTO line(seq, kind, name, text, scene, line_no, created) VALUES(?,?,?,?,?,?,?)",
-            (seq, kind, name, text, scene, line_no, time.time()),
+            "INSERT INTO line(seq, kind, name, text, scene, line_no, created, official, official_name) "
+            "VALUES(?,?,?,?,?,?,?,?,?)",
+            (seq, kind, name, text, scene, line_no, time.time(), official, official_name),
         )
         return int(cur.lastrowid)
 

@@ -18,6 +18,7 @@ const S = {
   pending: new Set(),   // ids being explained
   chat: new Map(),      // id -> [{role, content, backend}]
   detailLoaded: new Set(),
+  revealed: new Set(),  // ids whose hidden official translation was shown
   settings: null,
   profiles: new Map(),  // game profile id -> {id, title, notes}
 };
@@ -117,9 +118,25 @@ function renderCurrent() {
   box.innerHTML = lineHTML(line);
   box.classList.toggle("small-text", (line.plain || line.text).length > 60);
   box.classList.toggle("nofuri", !$("#opt-furigana").checked);
+  renderOfficial(line);
   renderExplanation();
   renderChat();
   renderHistoryMarks();
+}
+
+// The game's own translation, for games that ship one. Hidden until clicked
+// when the Translation toggle is off, so the Japanese can be read first.
+function renderOfficial(line) {
+  const box = $("#line-official");
+  $("#official-toggle").hidden = !line.official;
+  box.hidden = !line.official;
+  if (!line.official) return;
+  if ($("#opt-official").checked || S.revealed.has(line.id)) {
+    const name = line.official_name ? `<span class="official-name">${esc(line.official_name)}</span>` : "";
+    box.innerHTML = name + esc(line.official);
+  } else {
+    box.innerHTML = `<button class="link small" data-reveal>Show the official translation</button>`;
+  }
 }
 
 // --- explanation -------------------------------------------------------------------------
@@ -307,7 +324,8 @@ async function addCard(card, button) {
   const line = S.lines.get(S.cur);
   try {
     await api("POST", "/api/deck", {
-      sentence: line ? line.plain || line.text : "", translation: S.expl.get(S.cur)?.translation || "",
+      sentence: line ? line.plain || line.text : "",
+      translation: line?.official || S.expl.get(S.cur)?.translation || "",
       line_id: S.cur, note: "", ...card,
     });
     if (button) { button.textContent = "✓ Added"; button.classList.add("done"); }
@@ -496,6 +514,19 @@ function wire() {
   const furi = $("#opt-furigana");
   furi.checked = recall("furigana", "1") === "1";
   furi.onchange = () => { store("furigana", furi.checked ? "1" : "0"); $("#line-text").classList.toggle("nofuri", !furi.checked); };
+  const official = $("#opt-official");
+  official.checked = recall("official", "1") === "1";
+  official.onchange = () => {
+    store("official", official.checked ? "1" : "0");
+    S.revealed.clear();
+    const line = S.lines.get(S.cur);
+    if (line) renderOfficial(line);
+  };
+  $("#line-official").onclick = (e) => {
+    if (!e.target.closest("[data-reveal]") || S.cur == null) return;
+    S.revealed.add(S.cur);
+    renderOfficial(S.lines.get(S.cur));
+  };
   $("#opt-auto").onchange = (e) => saveSettings({ auto_explain: e.target.checked }).catch((err) => toast(err.message, true));
 
   $("#explain-body").onclick = (e) => {
@@ -565,6 +596,7 @@ function wire() {
     else if (e.key === "e") explain(false);
     else if (e.key === "l") $("#btn-live").click();
     else if (e.key === "f") { furi.checked = !furi.checked; furi.onchange(); }
+    else if (e.key === "t") { official.checked = !official.checked; official.onchange(); }
   });
 }
 

@@ -32,9 +32,11 @@
             <span id="line-where" class="muted small"></span>
             <span class="spacer"></span>
             <label class="toggle" title="Show furigana (F)"><input type="checkbox" id="opt-furigana" checked> Furigana</label>
+            <label class="toggle" id="official-toggle" title="Show the game's official translation (T). Off, it stays hidden until you click it." hidden><input type="checkbox" id="opt-official" checked> Translation</label>
             <button id="btn-live" class="pill" title="Follow the game (L)">● Live</button>
           </div>
           <div id="line-text" class="jp line-text"><span class="placeholder">Waiting for the game… start vnhook-inject, or paste a line below.</span></div>
+          <div id="line-official" class="official" hidden></div>
           <div class="line-actions">
             <button id="btn-prev" class="icon" title="Previous line (←)">‹</button>
             <button id="btn-next" class="icon" title="Next line (→)">›</button>

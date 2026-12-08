@@ -1,0 +1,35 @@
+# Game profile for vnlearn's tutor: background it is given with every request.
+# Speaker labels and the official English spellings come from the game's own
+# script (it ships both languages); character notes from VNDB (v12849)
+# without spoiler-marked traits. Name readings are the usual ones for the
+# romanizations VNDB and the game give.
+title = "Aokana: Four Rhythms Across the Blue (蒼の彼方のフォーリズム)"
+notes = """
+Sports romance by sprite, set in present-day Japan in a world where anti-graviton shoes (アンチグラビトンシューズ, called グラシュ, "Grav Shoes") let anyone fly. Shitou City (四島市, しとうし) is made of four islands and allows free flight as a test zone, so students commute through the air. The story follows the Flying Circus (フライングサーカス, FC) club of Kunahama Academy (久奈浜学院, くなはまがくいん) on Kuna Island (久奈島, くなじま). Rival schools: Takafuji Academy's Fukuru Island branch (高藤学園福留島分校, ふくるじま) and Shitou Suisan Academy (四島水産). The local mascot is シトーくん.
+
+Flying Circus, which the cast explains as they go: two players race around a 300 m square of four buoys (ブイ) over the sea and score by touching the buoys in order or by touching the opponent's back in a dogfight (ドッグファイト), which shows a point field (ポイントフィールド). Player types: ファイター, スピーダー, オールラウンダー. Players are Skywalkers (スカイウォーカー). Moves and terms are katakana loanwords: ショートカット, セカンドライン, ハイヨーヨー/ローヨーヨー, エアキックターン, コブラ, セコンド (the coach at a match).
+
+Narration is first person by Masaya (俺/おれ). Speaker labels are given names, or surnames for a few (佐藤院, 真藤, 白瀬). The official English is a localization that sometimes moves or rewords things.
+
+Characters (name, reading, romanization: notes):
+- 日向 晶也 (ひなた まさや, Hinata Masaya): protagonist and narrator, second-year at Kunahama. A former FC prodigy who stopped flying and becomes the club's coach. Uses 俺 and plain casual speech; does the tsukkomi.
+- 倉科 明日香 (くらしな あすか, Kurashina Asuka): transfer student who has never flown. Cheerful, earnest and curious; polite です/ます to everyone, even classmates, and calls herself わたし.
+- 鳶沢 みさき (とびさわ みさき, Tobisawa Misaki): Masaya's classmate. Lazy, carefree, teasing, lives for food (udon); relaxed casual speech. Close to her grandmother.
+- 有坂 真白 (ありさか ましろ, Arisaka Mashiro): first-year who worships みさき先輩 and follows her everywhere. Lively, blunt with Masaya, loves video games. Her parents run the udon shop ましろうどん. Polite but cheeky; writes 日向センパイ.
+- 市ノ瀬 莉佳 (いちのせ りか, Ichinose Rika): first-year honor student at Takafuji who moves in next door to Masaya. Diligent and stubborn; polite speech.
+- 各務 葵 (かがみ あおい, Kagami Aoi): Kunahama teacher and the FC club's advisor, a retired star player. Cool and strict; knew Masaya before he enrolled.
+- 青柳 窓果 (あおやぎ まどか, Aoyagi Madoka): Masaya's classmate and the FC club's manager. Energetic and sly; Shion's younger sister.
+- 青柳 紫苑 (あおやぎ しおん, Aoyagi Shion): Kunahama FC club president (部長, "Prez" in English), hot-blooded, loud, proud of his muscles; uses 俺.
+- 佐藤院 麗子 (さとういん れいこ, Satouin Reiko): Takafuji second-year, a self-styled ojou-sama with a loud laugh. Her family name is plain 佐藤; she adds 院 herself. わたくし and ～ですわ / ～わよ.
+- 真藤 一成 (しんどう かずなり, Shindou Kazunari): Takafuji's club president and reigning champion. Gentle and polite on the surface; uses 僕.
+- 乾 沙希 (いぬい さき, Inui Saki): expressionless, serious transfer student and strong FC player.
+- イリーナ・アヴァロン (Irina Avalon): Saki's partner and best friend, a confident foreign ojou-sama who speaks for her.
+- 保坂 実里 (ほさか みのり, Hosaka Minori): Mashiro's classmate in the broadcasting club, who covers FC matches. Boisterous; ends sentences with ～っす and calls herself あたし.
+- 白瀬 隼人 (しらせ はやと, Shirase Hayato): runs the FC shop on the shopping street; a former player who knows Aoi well.
+- 白瀬 みなも (しらせ みなも, Shirase Minamo): very shy first-year Masaya runs into on Fukuru Island.
+- 有坂 牡丹 (ありさか ぼたん, Arisaka Botan): Mashiro's mother, who runs ましろうどん; relaxed, あらあら.
+- 虎魚 有梨華 (おこぜ ありか, Okoze Arika): first-year at Shitou Suisan, Mashiro's childhood friend and rival. Loud, tomboyish; あたし.
+- 我如古 繭 (がねこ まゆ, Ganeko Mayu): Shitou Suisan second-year; Arika calls her お姉さま.
+- 黒渕 霞 (くろぶち かすみ, Kurobuchi Kasumi): aggressive, rude first-year Skywalker.
+- 覆面選手 ("Masked Skywalker"): a strange masked player about Masaya's age.
+"""

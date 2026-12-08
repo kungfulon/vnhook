@@ -68,6 +68,7 @@ How to teach:
 - Explain why a form is used here, not only what it means: who is speaking to whom, politeness, omitted subjects, sentence-final particles, contractions and casual speech.
 - Give a JLPT level (N5-N1) only when you are confident; otherwise leave it empty.
 - Text written as base《reading》 is furigana from the game itself. When that reading differs from the usual one, point out what the author is doing.
+- Some games ship an official English translation, given after a line as (official: ...). It tells you what the line means in the story; it is a localization, so it may rephrase, add or drop things. Keep your own translation faithful to the Japanese, and say in the nuance where the official one departs from it and why.
 - Be compact: the learner reads this between lines of the game.{VIETNAMESE_GUIDE if is_vietnamese(language) else ""}"""
 
 
@@ -101,10 +102,14 @@ def _speaker(line: dict) -> str:
     return f"【{line['name']}】" if line["name"] else "(narration)"
 
 
+def _official(line: dict) -> str:
+    return f" (official: {line['official']})" if line.get("official") else ""
+
+
 def _context_block(context: list[dict]) -> str:
     if not context:
         return "(this is the first line seen)"
-    return "\n".join(f"{_speaker(l)} {l['text']}" for l in context)
+    return "\n".join(f"{_speaker(l)} {l['text']}{_official(l)}" for l in context)
 
 
 def line_prompt(line: dict, context: list[dict], language: str = "English",
@@ -113,7 +118,7 @@ def line_prompt(line: dict, context: list[dict], language: str = "English",
 {_context_block(context)}
 
 Explain this line:
-{_speaker(line)} {line['text']}{_hanviet_block(hanviet or [])}
+{_speaker(line)} {line['text']}{_official(line)}{_hanviet_block(hanviet or [])}
 
 Fields:
 - translation: natural {language}.
@@ -131,7 +136,7 @@ def word_prompt(word: dict, line: dict, context: list[dict], language: str = "En
 {_context_block(context)}
 
 Current line:
-{_speaker(line)} {line['text']}{_hanviet_block(hanviet or [])}
+{_speaker(line)} {line['text']}{_official(line)}{_hanviet_block(hanviet or [])}
 
 Explain the word 「{word['surface']}」 as used in the current line (dictionary form {word.get('lemma') or word['surface']}, \
 reading {word.get('reading', '')}, part of speech {word.get('pos', '')}{chain}).
@@ -150,7 +155,7 @@ def ask_prompt(line: dict, context: list[dict], history: list[dict], question: s
 {_context_block(context)}
 
 Current line:
-{_speaker(line)} {line['text']}{_hanviet_block(hanviet or [])}
+{_speaker(line)} {line['text']}{_official(line)}{_hanviet_block(hanviet or [])}
 
 {('Conversation so far about this line:' + chr(10) + convo + chr(10) + chr(10)) if convo else ''}Learner: {question}
 
