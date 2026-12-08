@@ -173,22 +173,24 @@ void debug_output(const std::string& utf8) {
     OutputDebugStringW(reinterpret_cast<const wchar_t*>(w.c_str()));
 }
 
+// A named CALLBACK (stdcall) function rather than a lambda: MSVC converts a
+// captureless lambda to a stdcall pointer, but clang/GCC (MinGW) do not.
+static BOOL CALLBACK collect_process_window(HWND w, LPARAM lp) {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(w, &pid);
+    if (pid != GetCurrentProcessId()) return TRUE;
+    wchar_t cls[256];
+    const int n = GetClassNameW(w, cls, 256);
+    Window win;
+    win.handle = reinterpret_cast<uintptr_t>(w);
+    win.cls = narrow(cls, n > 0 ? static_cast<size_t>(n) : 0);
+    reinterpret_cast<std::vector<Window>*>(lp)->push_back(win);
+    return TRUE;
+}
+
 std::vector<Window> process_windows() {
     std::vector<Window> out;
-    EnumWindows(
-        [](HWND w, LPARAM lp) -> BOOL {
-            DWORD pid = 0;
-            GetWindowThreadProcessId(w, &pid);
-            if (pid != GetCurrentProcessId()) return TRUE;
-            wchar_t cls[256];
-            const int n = GetClassNameW(w, cls, 256);
-            Window win;
-            win.handle = reinterpret_cast<uintptr_t>(w);
-            win.cls = narrow(cls, n > 0 ? static_cast<size_t>(n) : 0);
-            reinterpret_cast<std::vector<Window>*>(lp)->push_back(win);
-            return TRUE;
-        },
-        reinterpret_cast<LPARAM>(&out));
+    EnumWindows(collect_process_window, reinterpret_cast<LPARAM>(&out));
     return out;
 }
 
