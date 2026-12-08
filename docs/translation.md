@@ -1,0 +1,158 @@
+# Translation
+
+`vnhook-translate` connects to the hook and, for each line:
+
+1. Looks it up in `cache/<title>.jsonl`. Re-reads, loaded saves and backlog
+   jumps then cost nothing.
+2. Otherwise it sends the system prompt, a few fixed example turns, the
+   previous 8 lines with their translations, and the new line, e.g.
+   `【六花】「明日は…」` or `【Narration】学校の…`.
+3. It streams the answer into the overlay as it's generated (about 0.5 s per
+   line with the 14B), cleans it up, and caches it.
+
+If you click on before a line is finished, the queued work is dropped and the
+running request is aborted, so skip mode never builds up a backlog. Speaker
+labels go through the profile's `[names]` glossary (六花 → Rikka). Unknown
+labels are translated once by the model and cached.
+
+## The system prompt
+
+`profiles/anemoi.ini` holds the prompt verbatim. Edit it freely.
+
+* **One line in, one line out.** Every input line has a 【speaker】 tag, with
+  `【Narration】` and `【Choice】` for non-dialogue. The model is told the tag
+  isn't part of the line, and to never continue the story or add "she said".
+  Untagged narration made the 8B model write whole paragraphs of its own.
+* **Format rules**: 「」→ "", 『』→ '', （）→ (), …… → ..., keep stutters, keep
+  honorifics and sibling terms (兄さん → Nii-san).
+* **No additions.** The setting is background knowledge, and omitted subjects
+  are inferred from context. An earlier version let the model insert "Masumi"
+  into lines.
+* **Setting and characters** come from VNDB, with spoiler-marked traits left
+  out. Speech styles are described in plain English. Notes like `uses "ore"`
+  leaked into translations as "(Ore)".
+* **Few-shot examples** (`[examples]`) are sent as real chat turns. A small
+  model follows them more reliably than rules.
+* **No stage directions.** Parentheses only where the Japanese has （）. The
+  8B model otherwise appends "(Mugi says)", "(sighs)" or "(polite form)".
+
+## Clean-up of model output
+
+The model still adds things now and then, so `src/translate/postprocess.cpp`
+removes additions by comparing the answer with the Japanese line:
+
+* For a pure 「…」 line, nothing may follow the closing quote, so `"Hmm..." (Mugi hums)`
+  becomes `"Hmm..."`.
+* When the Japanese has no parentheses, `(…)` asides are removed. A translation
+  that is entirely in parentheses is unwrapped instead.
+* Quotes around narration (Japanese without 「」) are removed.
+* `<think>` blocks, echoed 【speaker】 tags, `Name:` prefixes, trailing
+  `(or …)` / `(Note: …)` and anything after a newline are dropped. Single-line
+  sources are also sent with a `\n` stop sequence, so the model can't start a
+  second paragraph.
+
+Lines with no words (……, ！？, a blank) are converted directly and never sent
+to the model. Only cleaned text goes into the context history. This matters: a
+single "(Mugi says)" left in the history makes the model repeat the pattern on
+every following line. Cached entries are cleaned again when read back.
+
+On a 71-line scene, the model needed clean-up on 7 lines with the original
+prompt at temperature 0.3, and on 2 lines with the current prompt and
+sampling. Clean-up caught all of them.
+
+## Tuning
+
+```
+vnhook-translate --stdin --no-cache --verbose < lines.txt   # one 【tag】line per row, UTF-8
+```
+
+`--verbose` prints prompt/completion tokens, time to first token, total time,
+and the raw model output whenever clean-up changed it. Use it to try profile or
+sampling changes on a fixed scene.
+
+Default sampling (`vnhook-translate.ini`): `temperature = 0.1`, `top_p = 0.8`,
+`top_k = 20`. Higher temperatures produced more added notes.
+
+## Model
+
+The default is **Shisa V2.1 14B** (`shisa-ai/shisa-v2.1-unphi4-14b`, Phi-4
+based), using the imatrix IQ4_XS build from `mradermacher/shisa-v2.1-unphi4-14b-i1-GGUF`
+(8.0 GB). On a 179-line test scene it beat Shisa V2.1 8B (Q4_K_S):
+
+| | 8B Q4_K_S | 14B i1-IQ4_XS |
+|---|---|---|
+| Lines needing clean-up | 11 | 4 |
+| Average output | 16.7 tokens | 11.8 tokens |
+| First token / whole line | 132 / 460 ms | 177 / 509 ms |
+| VRAM (LM Studio) | 4.5 GB at 8k context | 7.4 GB at 4k context |
+
+The 14B fixed most of the 8B's misreadings: なめられている became "licking",
+not "made fun of", and 頭をさげられた became "being bowed to", not "my head was
+hanging". It also used furigana readings correctly. The 8B, over a long
+context, started listing alternative translations, which clean-up now removes.
+
+Load settings, with the game also using about 3.3 GB on a 12 GB card:
+
+```
+lms load shisa-v2.1-unphi4-14b-i1 --gpu max -c 4096 --parallel 1 --identifier shisa-v2.1-unphi4-14b-i1 -y
+# fallback: lms load shisa-v2.1-qwen3-8b --gpu max -c 8192 --parallel 1 --identifier shisa-v2.1-qwen3-8b -y
+```
+
+* `--parallel 1`: LM Studio's default of 4 slots can split the context between
+  requests. Each request is about 2k tokens (prompt, examples, 8 lines of
+  history), and superseded requests are aborted, so one slot gets all of it.
+* `-c 4096` for the 14B: 8k context would need 8.7 GiB and leave the game almost
+  no VRAM. 4k is about 0.6 GiB less, and 2k-token prompts fit easily.
+* No `--ttl`, so the model isn't unloaded during a long session. A model loaded
+  just-in-time by an API request uses the defaults set in LM Studio's model
+  settings instead, so set these there, or run the command before playing.
+
+LM Studio reuses the cached prompt prefix (system prompt and examples), so the
+first token arrives in under 0.2 s and a whole line takes about 0.5 s on an
+RTX 4070 Ti.
+
+Other options: `--model`, `--api`, `--profile`, `--context N`,
+`--temperature`/`--top-p`/`--top-k`/`--repeat-penalty`, `--max-tokens N`,
+`--reasoning-effort E`/`--reasoning-budget N`, `--out transcript.txt`,
+`--clipboard`, `--no-overlay`. Any OpenAI-compatible server works (llama.cpp,
+Ollama, vLLM).
+
+## Hosted APIs (OpenAI and others)
+
+`api` may be an `https://` URL. TLS comes from the platform: WinHTTP on Windows
+(also under Wine), libcurl on macOS (in the SDK) and Linux (install the libcurl
+development package before building, or https:// reports that it is missing).
+The hook DLL never links either.
+
+```
+api = https://api.openai.com/v1
+model = gpt-5.4-mini
+api_key =                  ; or set OPENAI_API_KEY
+reasoning_effort = none
+```
+
+Servers accept different request fields. When one rejects a field with HTTP 400,
+the translator adjusts the request, retries, and remembers the change for that
+endpoint and model, printing it once:
+
+```
+# adjusted request for gpt-5-mini: top_k dropped, reasoning_effort -> minimal, temperature dropped, top_p dropped
+```
+
+So the same ini works across models. Measured with OpenAI in December 2026:
+
+| Model | Adjustments | Typical line |
+|---|---|---|
+| gpt-4.1-mini | `top_k`, `reasoning_effort` dropped (not a reasoning model) | 0.9–1.3 s |
+| gpt-5-mini | `top_k`, `temperature`, `top_p` dropped; effort `none` → `minimal` | 0.9–2.6 s |
+| gpt-5.1 … gpt-5.6 | `top_k` dropped | 0.8–1.6 s |
+| gpt-6-luna | `top_k` dropped | 1.0–1.4 s |
+
+* GPT-5 and later (gpt-5.x, gpt-6-luna, ...) and o-series models start with `max_completion_tokens` instead of
+  `max_tokens` and without `stop`, which they always reject.
+* `reasoning_effort` is the main latency setting for reasoning models. Without it
+  they reason by default (40–190 hidden tokens on a one-word line). A value a
+  model doesn't support is replaced by the lowest one it lists.
+* Hidden reasoning counts against the token limit, so when the effort isn't
+  `none`/`minimal`, `reasoning_budget` (default 2048) is added to `max_tokens`.
+  A reply cut off before any visible text reports which setting to change.

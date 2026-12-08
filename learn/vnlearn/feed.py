@@ -1,4 +1,4 @@
-"""Reads vnhook's JSON-lines feed (see the protocol in the main README) and
+"""Reads vnhook's JSON-lines feed (see docs/protocol.md) and
 reconnects whenever the game or the hook goes away."""
 from __future__ import annotations
 
