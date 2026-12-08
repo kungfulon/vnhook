@@ -64,5 +64,5 @@ def make_backend(settings, sandbox: Path) -> Backend:
     if settings.backend == "openai":
         from .openai_api import OpenAICompatible
         return OpenAICompatible(settings.openai_base_url, settings.openai_model, settings.api_key("openai"),
-                                settings.timeout_s)
+                                settings.timeout_s, settings.openai_effort)
     raise LLMError(f"unknown backend {settings.backend!r}")

@@ -85,6 +85,9 @@ quota, so only do this on a network you trust.
 * **Anthropic API:** `claude-opus-5-5` at effort `medium` by default. If Claude
   declines a request, the API retries it on a fallback model on its own
   (`fallbacks: "default"`).
+* **OpenAI-compatible reasoning effort:** left at "server default" it isn't
+  sent at all, since some local servers reject unknown fields. Otherwise it goes
+  out as `reasoning_effort` (`none`…`xhigh`; which values work depends on the model).
 
 Settings, the history, the cache and the deck live in `learn/data/`
 (`settings.json`, `vnlearn.db`). API keys stay in `settings.json` on your

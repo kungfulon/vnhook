@@ -99,6 +99,11 @@ def test_openai_compatible_sends_json_schema(monkeypatch):
     assert seen["auth"] == "Bearer key"
     assert seen["body"]["response_format"]["json_schema"]["schema"] == SCHEMA
     assert seen["body"]["messages"][0] == {"role": "system", "content": "SYS"}
+    assert "reasoning_effort" not in seen["body"]
+
+    b = OpenAICompatible("http://localhost:1234/v1/", "m", "key", 30, "high")
+    asyncio.run(b.complete("SYS", "P", SCHEMA))
+    assert seen["body"]["reasoning_effort"] == "high"
 
 
 def test_openai_compatible_error_message(monkeypatch):

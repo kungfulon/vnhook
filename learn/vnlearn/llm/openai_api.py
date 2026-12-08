@@ -10,11 +10,12 @@ from . import LLMError, LLMResult, parse_json
 
 
 class OpenAICompatible:
-    def __init__(self, base_url: str, model: str, api_key: str, timeout: int):
+    def __init__(self, base_url: str, model: str, api_key: str, timeout: int, effort: str = ""):
         self.url = base_url.rstrip("/") + "/chat/completions"
         self.model = model
         self.api_key = api_key
         self.timeout = timeout
+        self.effort = effort
         self.label = f"{model} @ {base_url}"
 
     async def complete(self, system: str, prompt: str, schema: dict | None = None) -> LLMResult:
@@ -23,6 +24,8 @@ class OpenAICompatible:
             "model": self.model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
         }
+        if self.effort:  # left out by default: servers without reasoning models may reject it
+            body["reasoning_effort"] = self.effort
         if schema:
             body["response_format"] = {
                 "type": "json_schema",

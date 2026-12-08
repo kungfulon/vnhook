@@ -39,6 +39,7 @@ class Settings:
     openai_base_url: str = "https://api.openai.com/v1"
     openai_model: str = "gpt-5-mini"
     openai_api_key: str = ""              # falls back to $OPENAI_API_KEY
+    openai_effort: str = ""               # `reasoning_effort`: none | minimal | low | medium | high | xhigh; empty = not sent
     timeout_s: int = 180
 
     # Dictionary display.

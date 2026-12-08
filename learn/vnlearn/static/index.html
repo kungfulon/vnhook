@@ -128,6 +128,7 @@
       <div class="grid" data-for="openai">
         <label class="wide">Base URL <input name="openai_base_url"></label>
         <label>Model <input name="openai_model"></label>
+        <label>Reasoning effort <select name="openai_effort"><option value="">server default</option><option>none</option><option>minimal</option><option>low</option><option>medium</option><option>high</option><option>xhigh</option></select></label>
         <label>API key <input name="openai_api_key" type="password" autocomplete="off" placeholder="empty = $OPENAI_API_KEY"></label>
       </div>
       <div class="row"><button type="button" id="btn-test" class="ghost">Test backend</button><span id="test-result" class="muted small"></span></div>
