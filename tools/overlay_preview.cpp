@@ -74,8 +74,9 @@ int main(int argc, char** argv) {
     }
     auto cfg = read_config_file(ini_path);
     OverlayStyle style =
-        parse_overlay_style(cfg["overlay"], cfg["overlay_font"], cfg["overlay_font_size"], cfg["overlay_width"],
-                            cfg["overlay_anchor"], cfg["overlay_y"], cfg["overlay_opacity"], cfg["overlay_toggle_key"]);
+        parse_overlay_style(cfg["overlay"], cfg["overlay_font"], cfg["overlay_font_ja"], cfg["overlay_font_size"],
+                            cfg["overlay_width"], cfg["overlay_anchor"], cfg["overlay_y"], cfg["overlay_opacity"],
+                            cfg["overlay_toggle_key"]);
 
     // A hidden window is enough for a windowed device.
     HWND wnd = CreateWindowExW(0, L"STATIC", L"overlay-preview", WS_OVERLAPPEDWINDOW, 0, 0, w, h, nullptr, nullptr,

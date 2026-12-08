@@ -5,6 +5,8 @@ the translator and vnlearn; Ctrl-C stops them and leaves the game running.
 
   tools\play-windows.cmd                     Re:LieF, started through Steam if it isn't running
   tools\play-windows.cmd -Game anemoi        anemoi (start it first, or pass -Exe PATH)
+  tools\play-windows.cmd -Game aokana        Aokana through Steam: its official English in the
+                                             overlay, so no translator
   tools\play-windows.cmd -Exe D:\Games\x\SiglusEngine.exe -Game anemoi
   tools\play-windows.cmd -Model gpt-5.4-mini -Config D:\vnhook-openai.ini
   tools\play-windows.cmd -NoTranslator       game, hook and vnlearn only
@@ -15,7 +17,7 @@ with the game's profile from profiles\. Logs and transcripts go to
 %LOCALAPPDATA%\vnhook\logs; the hook writes vnhook.log next to vnhook.dll.
 #>
 param(
-    [ValidateSet('relief', 'anemoi')] [string] $Game = 'relief',
+    [ValidateSet('relief', 'anemoi', 'aokana')] [string] $Game = 'relief',
     [string] $Exe,           # launch this program through the injector (not for Steam games)
     [string] $Model,         # translator --model
     [string] $Config,        # translator --config (another vnhook-translate.ini)
@@ -28,6 +30,8 @@ param(
 $games = @{
     relief = @{ Process = 'ReLieF'; SteamApp = 1518770; Profile = 'relief.ini' }
     anemoi = @{ Process = 'SiglusEngine'; SteamApp = 0; Profile = 'anemoi.ini' }
+    # Ships the Japanese script with an official English translation.
+    aokana = @{ Process = 'Aokana'; SteamApp = 1044620; Profile = $null }
 }
 $preset = $games[$Game]
 $repo = Split-Path -Parent $PSScriptRoot
@@ -40,6 +44,11 @@ $logDir = Join-Path $env:LOCALAPPDATA 'vnhook\logs'
 function Say([string] $msg) { Write-Host "play: $msg" }
 function Die([string] $msg) { Write-Host "play: $msg" -ForegroundColor Red; exit 1 }
 function Quote([string] $s) { '"' + $s + '"' }
+
+if (-not $preset.Profile -and -not $NoTranslator) {
+    Say 'this game has an official translation: the overlay shows it, no translator needed'
+    $NoTranslator = $true
+}
 
 # Runs a program, appending its output to $log; true if it exits with 0.
 function Invoke-Logged([string] $log, [string] $file, [string[]] $arguments) {

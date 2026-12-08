@@ -89,6 +89,8 @@ set(VNHOOK_HOOK_CORE
 if(VNHOOK_X86_WIN32)
   add_library(vnhook SHARED
     ${VNHOOK_HOOK_CORE}
+    src/hook/aokana.cpp
+    src/hook/aokana_text.cpp
     src/hook/dllmain.cpp
     src/hook/frame_limit.cpp
     src/hook/hook_main.cpp
@@ -96,8 +98,11 @@ if(VNHOOK_X86_WIN32)
     src/hook/kirikiri.cpp
     src/hook/log.cpp
     src/hook/message.cpp
+    src/hook/mono.cpp
     src/hook/overlay.cpp
     src/hook/overlay_d3d9.cpp
+    src/hook/overlay_dxgi.cpp
+    src/hook/overlay_panel.cpp
     src/hook/server.cpp
     src/hook/siglus.cpp
     src/hook/tjs.cpp)
@@ -118,6 +123,7 @@ if(VNHOOK_X86_WIN32)
     src/hook/log.cpp
     src/hook/overlay.cpp
     src/hook/overlay_d3d9.cpp
+    src/hook/overlay_panel.cpp
     src/hook/platform_win32.cpp)
   target_link_libraries(overlay-preview PRIVATE vnhook_common d3d9 gdi32 user32 winmm)
 elseif(WIN32)
@@ -136,6 +142,8 @@ if(VNHOOK_BUILD_TESTS)
     tests/test_overlay.cpp
     tests/test_message.cpp
     tests/test_kag_text.cpp
+    tests/test_aokana_text.cpp
+    src/hook/aokana_text.cpp
     src/hook/frame_limit.cpp
     src/hook/kag_text.cpp
     src/hook/message.cpp

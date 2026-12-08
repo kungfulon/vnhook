@@ -19,6 +19,7 @@ struct OverlayContent {
 struct OverlayStyle {
     bool enabled = true;
     std::string font = "Segoe UI";
+    std::string font_ja = "Meiryo UI";  // for Japanese text: its …… sits mid-line, not on the baseline
     double font_size = 0.034;   // text height as a fraction of the screen height
     double width = 0.78;        // panel width as a fraction of the screen width
     bool anchor_bottom = true;  // `y` positions the panel's bottom (true) or top edge
@@ -28,9 +29,9 @@ struct OverlayStyle {
 };
 
 // Reads overlay_* keys from vnhook.ini values.
-OverlayStyle parse_overlay_style(const std::string& enabled, const std::string& font, const std::string& font_size,
-                                 const std::string& width, const std::string& anchor, const std::string& y,
-                                 const std::string& opacity, const std::string& key);
+OverlayStyle parse_overlay_style(const std::string& enabled, const std::string& font, const std::string& font_ja,
+                                 const std::string& font_size, const std::string& width, const std::string& anchor,
+                                 const std::string& y, const std::string& opacity, const std::string& key);
 
 class OverlayModel {
 public:

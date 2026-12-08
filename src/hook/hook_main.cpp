@@ -2,9 +2,11 @@
 
 #include "../common/config.h"
 #include "../common/json.h"
+#include "aokana.h"
 #include "frame_limit.h"
 #include "kirikiri.h"
 #include "log.h"
+#include "mono.h"
 #include "overlay.h"
 #include "overlay_renderer.h"
 #include "platform.h"
@@ -48,8 +50,10 @@ void hook_main() {
     if (!env_host.empty()) host = env_host;
     port = parse_port(plat::get_env("VNHOOK_PORT"), port);
     const OverlayStyle style =
-        parse_overlay_style(cfg["overlay"], cfg["overlay_font"], cfg["overlay_font_size"], cfg["overlay_width"],
-                            cfg["overlay_anchor"], cfg["overlay_y"], cfg["overlay_opacity"], cfg["overlay_toggle_key"]);
+        parse_overlay_style(cfg["overlay"], cfg["overlay_font"], cfg["overlay_font_ja"], cfg["overlay_font_size"],
+                            cfg["overlay_width"], cfg["overlay_anchor"], cfg["overlay_y"], cfg["overlay_opacity"],
+                            cfg["overlay_toggle_key"]);
+    const bool y_configured = !cfg["overlay_y"].empty();
 
     const int frame_limit = parse_frame_limit(cfg["frame_limit"]);
 
@@ -65,11 +69,16 @@ void hook_main() {
                            .raw("errors", json_array(rep.errors))
                            .line());
     };
-    auto finish = [set_hello, style, frame_limit](InstallReport rep) {
+    auto finish = [set_hello, style, y_configured, frame_limit](InstallReport rep) {
         // The overlay and the frame limiter share the Present hook.
-        if ((style.enabled || frame_limit > 0) && rep.d3d_device_slot) {
+        if ((style.enabled || frame_limit > 0) && (rep.d3d_device_slot || rep.dxgi)) {
+            OverlayStyle game_style = style;
+            if (!y_configured && rep.overlay_y > 0) game_style.y = rep.overlay_y;
             std::string err;
-            if (start_overlay_renderer(rep.d3d_device_slot, style, frame_limit, err)) {
+            const bool started = rep.d3d_device_slot
+                                     ? start_overlay_renderer(rep.d3d_device_slot, game_style, frame_limit, err)
+                                     : start_dxgi_overlay_renderer(game_style, frame_limit, err);
+            if (started) {
                 if (style.enabled) rep.installed.push_back("overlay");
                 if (frame_limit > 0) log_line("frame limit: " + std::to_string(frame_limit) + " fps");
             } else {
@@ -88,6 +97,13 @@ void hook_main() {
         pending.errors.push_back("hooks not installed yet: waiting for the game's scripts");
         set_hello(pending);
         install_kirikiri_hooks(*out, parse_kag_config(cfg["kag_name"], cfg["kag_noname"], cfg["kag_choice"]), finish);
+    } else if (mono::is_unity_player()) {
+        // Installed from the game's main thread once its scripts are loaded.
+        InstallReport pending;
+        pending.engine = "Aokana";
+        pending.errors.push_back("hooks not installed yet: waiting for the game's scripts");
+        set_hello(pending);
+        install_aokana_hooks(*out, parse_official_overlay(cfg["overlay_language"]), finish);
     } else {
         finish(install_siglus_hooks(*out));
     }

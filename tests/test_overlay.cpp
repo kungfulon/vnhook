@@ -35,13 +35,13 @@ TEST(overlay_choices_fill_in_any_order) {
 }
 
 TEST(overlay_style_parsing) {
-    OverlayStyle s = parse_overlay_style("", "", "", "", "", "", "", "");
+    OverlayStyle s = parse_overlay_style("", "", "", "", "", "", "", "", "");
     CHECK(s.enabled && s.toggle_key == 0x78 && s.anchor_bottom);
-    s = parse_overlay_style("0", "Arial", "0.05", "2.5", "top", "0.1", "0.5", "F12");
+    s = parse_overlay_style("0", "Arial", "Meiryo", "0.05", "2.5", "top", "0.1", "0.5", "F12");
     CHECK(!s.enabled && s.font == "Arial" && s.font_size == 0.05 && s.width == 0.78);  // 2.5 out of range
     CHECK(!s.anchor_bottom && s.y == 0.1 && s.opacity == 0.5 && s.toggle_key == 0x7B);
-    CHECK(parse_overlay_style("", "", "", "", "", "", "", "t").toggle_key == 'T');
-    CHECK(parse_overlay_style("", "", "", "", "", "", "", "none").toggle_key == 0);
+    CHECK(parse_overlay_style("", "", "", "", "", "", "", "", "t").toggle_key == 'T');
+    CHECK(parse_overlay_style("", "", "", "", "", "", "", "", "none").toggle_key == 0);
 }
 
 TEST(frame_pacer_schedule) {

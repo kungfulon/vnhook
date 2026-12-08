@@ -23,10 +23,17 @@ std::string main_module_name();
 // Directory (UTF-8, trailing separator) of the module containing this code.
 std::string self_dir();
 std::string get_env(const char* name);
+// A module already loaded into this process, by file name ("mono.dll"), or nullptr.
+void* loaded_module(const char* name);
+// An exported function or variable of a loaded module, or nullptr.
+void* module_symbol(void* module, const char* name);
 
 void* alloc_exec(size_t size);
 // Writes `n` bytes over existing code, handling page protection and caches.
 bool patch_code(void* dst, const void* src, size_t n);
+// Replaces the 8 bytes at `dst` (8-byte aligned) in one atomic write, if they
+// still hold `expected`, so another thread running that code sees either.
+bool patch_code_atomic(void* dst, uint64_t expected, uint64_t desired);
 void flush_code(void* p, size_t n);
 // True when [p, p+n) is committed, readable memory.
 bool readable(const void* p, size_t n);

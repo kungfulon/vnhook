@@ -2,6 +2,7 @@
 
 #include <cstdlib>
 #include <string>
+#include <thread>
 
 namespace vnhook {
 
@@ -18,6 +19,13 @@ FramePacer::clock::duration FramePacer::before_present(clock::time_point now) {
     const clock::duration wait = next_ > now ? next_ - now : clock::duration::zero();
     next_ += period_;
     return wait;
+}
+
+void wait_precisely(FramePacer::clock::duration d) {
+    using namespace std::chrono;
+    const auto deadline = FramePacer::clock::now() + d;
+    if (d > milliseconds(2)) std::this_thread::sleep_for(d - milliseconds(1));
+    while (FramePacer::clock::now() < deadline) std::this_thread::yield();
 }
 
 int parse_frame_limit(const std::string& value) {

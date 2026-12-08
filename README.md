@@ -7,6 +7,11 @@ translator sends them to an LLM (local, or a hosted API such as OpenAI), and the
 English appears **inside the game window**, drawn into the game's own Direct3D
 frames, just above the message box.
 
+For **Aokana - Four Rhythms Across the Blue** (Steam), whose script carries the
+Japanese original and the official English, no translator is needed. The game
+shows one language and the panel shows the other, so you can read the original
+with the official translation beside it (see [Aokana](#how-the-aokana-hook-works)).
+
 ```
 SiglusEngine.exe ── vnhook.dll ──TCP 127.0.0.1:47100──  vnhook-translate ──HTTP(S)──  LM Studio
 (or a KiriKiri game)
@@ -14,8 +19,9 @@ SiglusEngine.exe ── vnhook.dll ──TCP 127.0.0.1:47100──  vnhook-trans
     draws overlay) ◀───┘                                    cache, glossary)          compatible API
 ```
 
-Built against SiglusEngine **1.1.141.3** (`anemoi`, Key/VISUAL ARTS) and KiriKiri Z
-**1.3.3.7** (`Re:LieF 〜親愛なるあなたへ〜`, Steam). Other SiglusEngine builds are
+Built against SiglusEngine **1.1.141.3** (`anemoi`, Key/VISUAL ARTS), KiriKiri Z
+**1.3.3.7** (`Re:LieF 〜親愛なるあなたへ〜`, Steam) and Unity **2018.2** with Mono
+(`蒼の彼方のフォーリズム`, Steam version 1.22). Other SiglusEngine builds are
 located by byte signatures and may work. Other KiriKiri games work if they run
 their scenario on KAG (see [KiriKiri](#how-the-kirikiri-hook-works)). If
 something doesn't, `vnhook.log` says which hook failed.
@@ -36,6 +42,11 @@ cd build\bin\Release
 3. Run `vnhook-translate`. Lines are translated as they appear. Press **F9** in
    the game to hide or show the panel.
 
+For Aokana, `vnhook-inject --name Aokana.exe` is all it takes: the panel shows
+the official English while the game shows Japanese, and the Japanese while it
+shows English. The game's own **E** and **J** keys switch its language, and the
+panel follows at once.
+
 The model and profile in `vnhook-translate.ini` default to
 `shisa-v2.1-unphi4-14b-i1` (see Model below) and `profiles/anemoi.ini`. For
 Re:LieF, set `profile = profiles/relief.ini` (or pass `--profile`). Rebuilding refreshes
@@ -46,7 +57,7 @@ It attaches to the running game, or starts Re:LieF through Steam, injects the
 hook, and opens the vnlearn page (setting vnlearn up on first use). Then it
 runs the translator with the game's profile in that window. Closing the game
 stops the translator and vnlearn, and Ctrl-C stops them while the game keeps
-running. Options: `-Game anemoi`, `-Exe PATH` to launch a non-Steam game,
+running. Options: `-Game anemoi`, `-Game aokana` (no translator), `-Exe PATH` to launch a non-Steam game,
 `-Model`, `-Config`, `-NoTranslator`, `-NoLearn`. Logs and transcripts go to
 `%LOCALAPPDATA%\vnhook\logs`.
 
@@ -54,7 +65,7 @@ running. Options: `-Game anemoi`, `-Exe PATH` to launch a non-Steam game,
 
 | Target | Platform | Purpose |
 |---|---|---|
-| `vnhook.dll` | Win32 x86 (Windows or Wine) | Hooks text, serves the feed, draws the in-game overlay |
+| `vnhook.dll` | Win32 x86 (Windows or Wine; Aokana tested on Windows only) | Hooks text, serves the feed, draws the in-game overlay |
 | `vnhook-inject.exe` | Win32 x86 (Windows or Wine) | Loads the DLL into a running or newly launched game |
 | `vnhook-translate` | Windows, Linux, macOS | Translates the feed with an OpenAI-compatible LLM |
 | `vnhook-client` | Windows, Linux, macOS | Prints the raw feed (optionally to a file / clipboard) |
@@ -64,17 +75,22 @@ running. Options: `-Game anemoi`, `-Exe PATH` to launch a non-Steam game,
 ```
 src/common/     portable C++17: UTF-16/8, JSON, HTTP/1.1, sockets, signature scan, config
 src/hook/       platform.h + platform_win32.cpp: the only OS interface of the hook
-                callhook.*      x86 call-site hooks (stubs emitted as bytes, no inline asm)
+                callhook.*      x86 call-site and entry hooks (stubs emitted as bytes, no inline asm)
                 siglus.*        engine signatures and text/name/choice handlers
                 kirikiri.*      KiriKiri: KAG script hook (TJS), events -> messages
                 tjs.*           calls into KiriKiri's script engine via its plugin interface
                 kag_text.*      rebuilds KAG messages from per-character events (portable)
+                aokana.*        Aokana (Unity): text and choice hooks on its script engine
+                aokana_text.*   splits its multilingual lines and undoes markup (portable)
+                mono.*          Unity's Mono runtime through its embedding API
                 overlay.*       what the panel shows (portable model + style)
-                overlay_d3d9.cpp  Direct3D 9 Present hook + GDI text rasterizer
+                overlay_panel.* the panel rasterized with GDI, shared by the renderers
+                overlay_d3d9.cpp  Direct3D 9 Present hook (SiglusEngine, KiriKiri)
+                overlay_dxgi.cpp  DXGI Present hook, Direct3D 11 drawing (Unity)
                 server.*, log.*, hook_main.*, dllmain.cpp
 src/translate/  profile, LLM client (streaming SSE), output clean-up, cache, translator main
 src/inject/     Win32 injector (CreateRemoteThread + LoadLibraryW)
-profiles/       per-game prompt + glossary (anemoi.ini, relief.ini)
+profiles/       per-game prompt + glossary (anemoi.ini, relief.ini; Aokana needs none)
 config/         default vnhook.ini / vnhook-translate.ini
 ```
 
@@ -240,7 +256,8 @@ So the same ini works across models. Measured with OpenAI in December 2026:
 ## In-game overlay
 
 The hook finds the engine's `IDirect3DDevice9*` by signature and patches
-`Present` in the device's vtable. Before each frame is presented it draws one
+`Present` in the device's vtable (for Unity games, `IDXGISwapChain::Present`;
+see [Aokana](#how-the-aokana-hook-works)). Before each frame is presented it draws one
 textured quad: the panel, rasterized with GDI (anti-aliased, premultiplied
 alpha) whenever the content changes. All device state is saved and restored
 around it. The panel is cleared when a new line appears, and fills in when that
@@ -251,15 +268,22 @@ Style is set in `vnhook.ini` next to the DLL (read at injection time):
 
 ```
 overlay_font = Segoe UI
+overlay_font_ja = Meiryo UI ; for Japanese text: …… mid-line, not on the baseline
 overlay_font_size = 0.034   ; text height, fraction of screen height
 overlay_width = 0.78
 overlay_anchor = bottom     ; panel's bottom edge at overlay_y (or top edge with "top")
-overlay_y = 0.70            ; just above anemoi's message window (0.65 for Re:LieF)
+overlay_y =                 ; empty: above the game's message window and name plate
+                            ; (0.70 anemoi, 0.65 Re:LieF, 0.67 Aokana)
 overlay_opacity = 0.75
 overlay_toggle_key = F9     ; F1-F24, a letter/digit, 0x.., or none
+overlay_language = auto     ; Aokana: the panel shows the language the game doesn't
+                            ; (or en, ja)
 overlay = 1                 ; 0 disables the overlay entirely
 frame_limit = 0             ; cap frames per second (0 = off), see below
 ```
+
+`vnhook.ini` is copied next to the DLL only once, so an older copy may still
+set `overlay_y = 0.70`; empty it to get each game's own position.
 
 `frame_limit` paces `Present` from the same hook. SiglusEngine syncs to the
 display, so on a 120 Hz screen it draws about 100 frames a second of a mostly
@@ -296,6 +320,7 @@ Hook → clients:
 {"type":"hello","protocol":2,"engine":"SiglusEngine","module":"SiglusEngine.exe","hooks":["text@0x0105A643",...,"overlay"],"errors":[]}
 {"type":"text","seq":12,"scene":3,"line":1094,"name":"六花","text":"「明日はさっそく行ってみようと思います」"}
 {"type":"choice","seq":13,"index":0,"text":"..."}
+{"type":"text","seq":10,"scene":-1,"line":1000,"storage":"ep01","name":"葵","text":"「あと５秒！　４、３、２、１……！」","official":{"lang":"en","name":"Aoi","text":"Five seconds left! Four, three, two, one...!"}}
 ```
 
 Client → hook (shown in the overlay if `seq` is still on screen):
@@ -314,6 +339,11 @@ Client → hook (shown in the overlay if `seq` is still on screen):
   no scene numbers: there `scene` is `-1`, `line` is the line in the scenario
   file and `storage` names the file (`"storage":"script/1_5.ks"`).
 * `index` counts options within one choice menu.
+* `official` is the game's own translation, for games that ship one (Aokana):
+  `text` and `name` stay Japanese, and `official` holds the English (`name`
+  only on text lines). The hook shows it in the overlay itself, and
+  `vnhook-translate` doesn't translate these lines again. It writes them to
+  its transcript and keeps them as context.
 * A client that connects mid-game first gets `hello`, then the last `text` line.
 
 ## How the SiglusEngine hook works
@@ -402,6 +432,52 @@ kag_noname = noname
 kag_choice = choice:label choice3:label choice4:label
 ```
 
+## How the Aokana hook works
+
+Read from `Assembly-CSharp.dll` of the Steam version (Unity 2018.2, legacy Mono
+runtime, 32-bit). NekoNyan's engine runs its own script format, and every line
+of the script (`scripts/merge/*.bs5` in the game's `.dat` archives) holds all
+four languages, separated by `␂` (U+2402) in the order of the language setting:
+
+```
+␂【Girl】：...I need to go now.␂【女の子】：「……そろそろ、行かなきゃ」␂【女孩】：「……我差不多该走了」␂…
+```
+
+* `ScriptAokana.DoText` splits off the speakers and calls
+  `UIAdv.ShowText(text, name, updateonly)` with both still multilingual. The
+  message window shows the part for `EngineMain.lang`. Lines restored from the
+  history or a save arrive the same way. A menu shows its prompt through
+  `ShowText`, then calls `AdvChoice.ShowMenu(List<string>[] options per
+  language, menu id)`.
+* vnhook finds both methods through Mono's embedding API (`mono_class_from_name`,
+  `mono_class_get_method_from_name`), has the JIT compile them if the game hasn't
+  run them yet (`mono_compile_method`), and hooks their entries: the first
+  instructions of the prologue (`push ebp / mov ebp, esp / push ebx …`) move
+  into a stub that calls vnhook first. Every argument of a Mono method is on
+  the stack. All of this runs on the game's main thread, the only one that
+  calls those methods, through the `UnityWndClass` window.
+* Strings are read directly (length at +8, UTF-16 at +12, checked against the
+  runtime's string class), as are `List<string>` (its `_items` and `_size`
+  fields) and arrays. The script position (`ScriptAokana.scrName` and
+  `scrExecLine`) becomes `storage` and `line`.
+* The text is cleaned the same way whether it came from the script or from the
+  history: `\n` escapes become line breaks, and rich-text tags (`<i>`,
+  `<color=…>`, `<T 0>`, which joins two speakers' lines) are dropped.
+* The overlay hooks `IDXGISwapChain::Present`. It finds it through a
+  throwaway swap chain on a hidden window, then hooks the function's entry, not
+  the vtable. Steam's overlay hooks the function the vtable names whenever a
+  swap chain is created; had the vtable pointed at vnhook, Steam would have
+  wrapped vnhook while vnhook called into Steam, and every frame recursed until
+  the stack overflowed. The entry usually holds a `jmp` from Steam's or
+  Discord's overlay already; the stub runs vnhook's drawing and then takes the
+  same jump. The panel is drawn with two small shaders compiled at run time
+  (`D3DCompiler_47.dll`), and the Direct3D 11 state it touches is restored
+  afterwards.
+
+A newer vnhook copy injected into the same game repoints the earlier copy's
+text hooks at itself, and its `Present` hook too, unless another overlay hooked
+`Present` in between (then both copies draw).
+
 ## Limitations
 
 * Text drawn other ways (images, movies, custom object strings) isn't captured.
@@ -411,6 +487,9 @@ kag_choice = choice:label choice3:label choice4:label
   skipped; capture starts with the next one.
 * The DLL stays loaded until the game exits. Restart the game to load a new
   build.
+* Aokana: only the Steam version (Unity, Mono, Direct3D 11) on Windows was
+  tested. Other Unity games are detected as Unity, and then report that
+  Aokana's script classes are missing.
 * Even the 14B misreads some lines: puns (馬だけに), insults with imagery
   (トナカイ野郎, "reindeer jerk"), and some omitted subjects (先に行っているわ is
   "I'll go on ahead"). Clean-up can't fix those. Delete `cache/anemoi.jsonl`

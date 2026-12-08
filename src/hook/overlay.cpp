@@ -38,12 +38,13 @@ int parse_key(std::string s, int def) {
 
 } // namespace
 
-OverlayStyle parse_overlay_style(const std::string& enabled, const std::string& font, const std::string& font_size,
-                                 const std::string& width, const std::string& anchor, const std::string& y,
-                                 const std::string& opacity, const std::string& key) {
+OverlayStyle parse_overlay_style(const std::string& enabled, const std::string& font, const std::string& font_ja,
+                                 const std::string& font_size, const std::string& width, const std::string& anchor,
+                                 const std::string& y, const std::string& opacity, const std::string& key) {
     OverlayStyle s;
     s.enabled = !(enabled == "0" || enabled == "false" || enabled == "off" || enabled == "no");
     if (!font.empty()) s.font = font;
+    if (!font_ja.empty()) s.font_ja = font_ja;
     s.font_size = fraction(font_size, s.font_size, 0.005, 0.2);
     s.width = fraction(width, s.width, 0.1, 1.0);
     if (!anchor.empty()) s.anchor_bottom = anchor != "top";

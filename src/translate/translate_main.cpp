@@ -54,6 +54,9 @@ struct Job {
     int64_t index = 0;
     int64_t replaces = -1;  // seq of the partial text this one completes, or -1
     std::string name_ja, text_ja;
+    // The game's own translation, when it ships one (the hook's "official").
+    bool official = false;
+    std::string name_official, text_official;
 };
 
 class JobQueue {
@@ -247,22 +250,28 @@ private:
         const std::string tag = choice ? "Choice" : job.name_ja.empty() ? "Narration" : job.name_ja;
         const std::string user = "\xE3\x80\x90" + tag + "\xE3\x80\x91" + job.text_ja;  // 【tag】text
         const std::string key = tag + "\t" + job.text_ja;
-        const std::string name_en = choice || job.name_ja.empty() ? std::string() : speaker_label(job.name_ja);
-        if (queue_.stale(job)) return;
-
-        std::string en;
-        if (translate_without_words(job.text_ja, en)) {
-            if (en.empty()) return;  // blank line: nothing to show
-        } else if (cache_.lookup(key, en)) {
-            en = finalize_translation(job.text_ja, en, name_en);  // entries from older versions
-        } else {
-            std::string raw;
-            if (!ask_model(job, user, name_en, raw)) return;
-            en = finalize_translation(job.text_ja, raw, name_en);
+        std::string name_en, en;
+        if (job.official) {
+            // The game's own translation: the hook shows it already.
+            name_en = job.name_official;
+            en = job.text_official;
             if (en.empty()) return;
-            cache_.store(key, en, job.scene, job.line, opt_.llm.model);
+        } else {
+            name_en = choice || job.name_ja.empty() ? std::string() : speaker_label(job.name_ja);
+            if (queue_.stale(job)) return;
+            if (translate_without_words(job.text_ja, en)) {
+                if (en.empty()) return;  // blank line: nothing to show
+            } else if (cache_.lookup(key, en)) {
+                en = finalize_translation(job.text_ja, en, name_en);  // entries from older versions
+            } else {
+                std::string raw;
+                if (!ask_model(job, user, name_en, raw)) return;
+                en = finalize_translation(job.text_ja, raw, name_en);
+                if (en.empty()) return;
+                cache_.store(key, en, job.scene, job.line, opt_.llm.model);
+            }
+            send(job, name_en, en, true);
         }
-        send(job, name_en, en, true);
 
         if (choice) {
             out_.write("  [" + std::to_string(job.index + 1) + "] " + job.text_ja + "\n" + kIndent + en + "\n");
@@ -513,6 +522,12 @@ int main(int argc, char** argv) {
                     j.index = static_cast<int64_t>(ev.get_number("index", 0));
                     j.name_ja = ev.get_string("name");
                     j.text_ja = ev.get_string("text");
+                    const Json* official = ev.get("official");
+                    if (official && official->kind == Json::Object) {
+                        j.official = true;
+                        j.name_official = official->get_string("name");
+                        j.text_official = official->get_string("text");
+                    }
                     if (j.kind == Job::Text) {
                         if (ev.get_bool("update")) j.replaces = last_text_seq;
                         last_text_seq = j.seq;

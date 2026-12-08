@@ -356,6 +356,7 @@ std::string hex(const void* p) {
 void install_thread(std::u16string script, std::function<void(const InstallReport&)> done) {
     InstallReport rep;
     rep.engine = "KiriKiri";
+    rep.overlay_y = 0.65;  // Re:LieF's name plate starts higher than anemoi's
     std::string err;
     for (int i = 0; !g_tjs.locate(err); ++i) {
         if (i == kLocateTries) {

@@ -128,6 +128,15 @@ std::string get_env(const char* name) {
     return narrow(buf.data(), n);
 }
 
+void* loaded_module(const char* name) {
+    std::u16string w = utf8_to_utf16(name);
+    return GetModuleHandleW(reinterpret_cast<const wchar_t*>(w.c_str()));
+}
+
+void* module_symbol(void* module, const char* name) {
+    return module ? reinterpret_cast<void*>(GetProcAddress(static_cast<HMODULE>(module), name)) : nullptr;
+}
+
 void* alloc_exec(size_t size) {
     return VirtualAlloc(nullptr, size, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
 }
@@ -140,6 +149,17 @@ bool patch_code(void* dst, const void* src, size_t n) {
     VirtualProtect(dst, n, old, &ignored);
     flush_code(dst, n);
     return true;
+}
+
+bool patch_code_atomic(void* dst, uint64_t expected, uint64_t desired) {
+    DWORD old = 0;
+    if (!VirtualProtect(dst, 8, PAGE_EXECUTE_READWRITE, &old)) return false;
+    const bool ok = InterlockedCompareExchange64(static_cast<volatile LONG64*>(dst), static_cast<LONG64>(desired),
+                                                 static_cast<LONG64>(expected)) == static_cast<LONG64>(expected);
+    DWORD ignored = 0;
+    VirtualProtect(dst, 8, old, &ignored);
+    flush_code(dst, 8);
+    return ok;
 }
 
 void flush_code(void* p, size_t n) {

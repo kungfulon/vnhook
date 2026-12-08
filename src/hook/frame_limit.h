@@ -30,6 +30,10 @@ private:
     bool started_ = false;
 };
 
+// Waits `d`: sleeps most of it, then yields until the deadline, because a
+// plain sleep can overshoot by a millisecond or more.
+void wait_precisely(FramePacer::clock::duration d);
+
 // Reads frame_limit from vnhook.ini ("", "0", "off": disabled). Clamped to 10-1000.
 int parse_frame_limit(const std::string& value);
 
