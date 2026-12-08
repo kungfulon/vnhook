@@ -9,17 +9,11 @@
 #include <string>
 
 #include "engine.h"
+#include "overlay.h"
 
 namespace vnhook {
 
 class Broadcaster;
-
-// What the overlay shows. Auto: English while the game shows Japanese, and
-// the Japanese original while it shows another language.
-enum class OfficialOverlay { Auto, English, Japanese };
-
-// The overlay_language value of vnhook.ini: auto (or empty), en, ja.
-OfficialOverlay parse_official_overlay(const std::string& value);
 
 // Hooks the game on a background thread once its scripts are loaded, then
 // calls `done` (on that thread) with the outcome. Events are published to

@@ -141,6 +141,48 @@ void* alloc_exec(size_t size) {
     return VirtualAlloc(nullptr, size, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
 }
 
+void* alloc_exec_near(const void* target, size_t size) {
+    SYSTEM_INFO si;
+    GetSystemInfo(&si);
+    const uintptr_t gran = si.dwAllocationGranularity;
+    const auto min_app = reinterpret_cast<uintptr_t>(si.lpMinimumApplicationAddress);
+    const auto max_app = reinterpret_cast<uintptr_t>(si.lpMaximumApplicationAddress);
+    const auto origin = reinterpret_cast<uintptr_t>(target);
+    // Keep a margin below 2 GB so every byte of the block is in reach.
+    const uintptr_t reach = 0x7FF00000;
+    const uintptr_t lo = origin > min_app + reach ? origin - reach : min_app;
+    const uintptr_t hi = origin < max_app - reach ? origin + reach : max_app;
+    // Free regions are tried nearest first: below the origin going down, then above it going up.
+    for (int pass = 0; pass < 2; ++pass) {
+        uintptr_t addr = pass == 0 ? origin : origin + gran;
+        while (addr >= lo && addr < hi) {
+            MEMORY_BASIC_INFORMATION mbi;
+            if (VirtualQuery(reinterpret_cast<LPCVOID>(addr), &mbi, sizeof(mbi)) == 0) break;
+            const auto base = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
+            if (mbi.State == MEM_FREE) {
+                // The allocation granularity boundary inside this free region nearest the origin.
+                const uintptr_t start = pass == 0 ? ((base + mbi.RegionSize - size) & ~(gran - 1))
+                                                  : ((base + gran - 1) & ~(gran - 1));
+                if (start >= base && start + size <= base + mbi.RegionSize && start >= lo && start + size <= hi) {
+                    if (void* p = VirtualAlloc(reinterpret_cast<LPVOID>(start), size, MEM_COMMIT | MEM_RESERVE,
+                                               PAGE_EXECUTE_READWRITE)) {
+                        return p;
+                    }
+                }
+            }
+            if (pass == 0) {
+                const auto alloc_base = reinterpret_cast<uintptr_t>(mbi.AllocationBase);
+                const uintptr_t below = (mbi.State == MEM_FREE ? base : (alloc_base ? alloc_base : base));
+                if (below < gran) break;
+                addr = below - 1;
+            } else {
+                addr = base + mbi.RegionSize;
+            }
+        }
+    }
+    return nullptr;
+}
+
 bool patch_code(void* dst, const void* src, size_t n) {
     DWORD old = 0;
     if (!VirtualProtect(dst, n, PAGE_EXECUTE_READWRITE, &old)) return false;

@@ -98,7 +98,8 @@ bool inject(DWORD pid, const std::wstring& dll) {
     IsWow64Process(GetCurrentProcess(), &self_wow);
     IsWow64Process(proc, &target_wow);
     if (self_wow != target_wow) {
-        say("target process bitness differs from vnhook-inject; the supported engines are 32-bit, use the 32-bit build");
+        say(sizeof(void*) == 8 ? "the game is 32-bit: use vnhook-inject and vnhook.dll from the 32-bit build"
+                               : "the game is 64-bit: use vnhook-inject and vnhook.dll from the 64-bit build");
         CloseHandle(proc);
         return false;
     }
@@ -123,7 +124,10 @@ bool inject(DWORD pid, const std::wstring& dll) {
             GetExitCodeThread(th, &code);
             CloseHandle(th);
             ok = code != 0;
-            if (!ok) say("LoadLibraryW failed inside the target (check that the DLL is 32-bit and its path is readable)");
+            if (!ok) {
+                say(std::string("LoadLibraryW failed inside the target (check that the DLL is ") +
+                    (sizeof(void*) == 8 ? "64" : "32") + "-bit, like the game, and its path is readable)");
+            }
         }
     }
     if (remote) VirtualFreeEx(proc, remote, 0, MEM_RELEASE);

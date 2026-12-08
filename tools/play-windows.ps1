@@ -10,6 +10,8 @@ the translator and vnlearn; Ctrl-C stops them and leaves the game running.
   tools\play-windows.cmd -Game senren        Senren*Banka through Steam: the game shows its own
                                              English, so no translator and no overlay
   tools\play-windows.cmd -Game riddlejoker   Riddle Joker through Steam, the same way
+  tools\play-windows.cmd -Game sprb          Summer Pockets REFLECTION BLUE through Steam: like
+                                             Aokana, from the 64-bit build (build64)
   tools\play-windows.cmd -Exe D:\Games\x\SiglusEngine.exe -Game anemoi
   tools\play-windows.cmd -Model gpt-5.4-mini -Config D:\vnhook-openai.ini
   tools\play-windows.cmd -NoTranslator       game, hook and vnlearn only
@@ -20,13 +22,13 @@ with the game's profile from profiles\. Logs and transcripts go to
 %LOCALAPPDATA%\vnhook\logs; the hook writes vnhook.log next to vnhook.dll.
 #>
 param(
-    [ValidateSet('relief', 'anemoi', 'aokana', 'senren', 'riddlejoker')] [string] $Game = 'relief',
+    [ValidateSet('relief', 'anemoi', 'aokana', 'senren', 'riddlejoker', 'sprb')] [string] $Game = 'relief',
     [string] $Exe,           # launch this program through the injector (not for Steam games)
     [string] $Model,         # translator --model
     [string] $Config,        # translator --config (another vnhook-translate.ini)
     [switch] $NoTranslator,
     [switch] $NoLearn,
-    [string] $Bin,           # build output (default: build\bin\Release)
+    [string] $Bin,           # build output (default: build\bin\Release, build64\bin\Release for 64-bit games)
     [int] $LearnPort = 8765
 )
 
@@ -37,10 +39,11 @@ $games = @{
     aokana = @{ Process = 'Aokana'; SteamApp = 1044620; Profile = $null }
     senren = @{ Process = 'SenrenBanka'; SteamApp = 1144400; Profile = $null }
     riddlejoker = @{ Process = 'RiddleJoker'; SteamApp = 1277930; Profile = $null }
+    sprb = @{ Process = 'SummerPocketsRB'; SteamApp = 3418570; Profile = $null; Bits = 64 }
 }
 $preset = $games[$Game]
 $repo = Split-Path -Parent $PSScriptRoot
-if (-not $Bin) { $Bin = Join-Path $repo 'build\bin\Release' }
+if (-not $Bin) { $Bin = Join-Path $repo $(if ($preset.Bits -eq 64) { 'build64\bin\Release' } else { 'build\bin\Release' }) }
 $inject = Join-Path $Bin 'vnhook-inject.exe'
 $translate = Join-Path $Bin 'vnhook-translate.exe'
 $learnDir = Join-Path $repo 'learn'
@@ -66,7 +69,10 @@ function Test-Port([int] $port) {
     try { return $client.ConnectAsync('127.0.0.1', $port).Wait(300) } catch { return $false } finally { $client.Dispose() }
 }
 
-if (-not (Test-Path $inject) -or -not (Test-Path (Join-Path $Bin 'vnhook.dll'))) { Die "hook not built in $Bin" }
+if (-not (Test-Path $inject) -or -not (Test-Path (Join-Path $Bin 'vnhook.dll'))) {
+    if ($preset.Bits -eq 64) { Die "hook not built in $Bin (cmake -S . -B build64 -A x64; cmake --build build64 --config Release)" }
+    Die "hook not built in $Bin"
+}
 if (-not $NoTranslator -and -not (Test-Path $translate)) { Die "translator not built in $Bin" }
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 

@@ -19,8 +19,11 @@ if(MINGW)
 endif()
 
 set(VNHOOK_X86_WIN32 OFF)
+set(VNHOOK_X64_WIN32 OFF)
 if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
   set(VNHOOK_X86_WIN32 ON)
+elseif(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+  set(VNHOOK_X64_WIN32 ON)
 endif()
 
 # --- portable code shared by every target -----------------------------------
@@ -81,32 +84,47 @@ add_custom_command(TARGET vnhook-translate POST_BUILD
           -DDST=$<TARGET_FILE_DIR:vnhook-translate>/vnhook-translate.ini -P ${CMAKE_SOURCE_DIR}/cmake/copy_if_missing.cmake
   VERBATIM)
 
-# --- hook DLL + injector: 32-bit Windows (runs under Wine as well) -----------
-set(VNHOOK_HOOK_CORE
-  src/hook/callhook.cpp
-  src/hook/platform_win32.cpp)
+# --- hook DLL + injector: Windows (runs under Wine as well) ------------------
+# The 32-bit build hooks SiglusEngine, KiriKiri and Aokana; the 64-bit build
+# (a separate build tree) hooks Summer Pockets REFLECTION BLUE.
+set(VNHOOK_HOOK_SHARED
+  src/hook/dllmain.cpp
+  src/hook/frame_limit.cpp
+  src/hook/hook_main.cpp
+  src/hook/log.cpp
+  src/hook/overlay.cpp
+  src/hook/overlay_dxgi.cpp
+  src/hook/overlay_panel.cpp
+  src/hook/server.cpp)
 
 if(VNHOOK_X86_WIN32)
-  add_library(vnhook SHARED
-    ${VNHOOK_HOOK_CORE}
+  set(VNHOOK_HOOK_CORE
+    src/hook/callhook.cpp
+    src/hook/platform_win32.cpp)
+  set(VNHOOK_ENGINES
     src/hook/aokana.cpp
     src/hook/aokana_text.cpp
-    src/hook/dllmain.cpp
-    src/hook/frame_limit.cpp
-    src/hook/hook_main.cpp
     src/hook/kag_text.cpp
     src/hook/kirikiri.cpp
-    src/hook/log.cpp
     src/hook/message.cpp
     src/hook/mono.cpp
-    src/hook/overlay.cpp
     src/hook/overlay_d3d9.cpp
-    src/hook/overlay_dxgi.cpp
-    src/hook/overlay_panel.cpp
     src/hook/scn_text.cpp
-    src/hook/server.cpp
     src/hook/siglus.cpp
     src/hook/tjs.cpp)
+elseif(VNHOOK_X64_WIN32)
+  message(STATUS "64-bit build: vnhook.dll hooks Summer Pockets REFLECTION BLUE. SiglusEngine, KiriKiri and "
+                 "Aokana are 32-bit: configure another build tree with `-A Win32` (MSVC) or an i686 MinGW toolchain.")
+  set(VNHOOK_HOOK_CORE
+    src/hook/callhook_x64.cpp
+    src/hook/platform_win32.cpp)
+  set(VNHOOK_ENGINES
+    src/hook/luca.cpp
+    src/hook/luca_text.cpp)
+endif()
+
+if(VNHOOK_X86_WIN32 OR VNHOOK_X64_WIN32)
+  add_library(vnhook SHARED ${VNHOOK_HOOK_CORE} ${VNHOOK_HOOK_SHARED} ${VNHOOK_ENGINES})
   set_target_properties(vnhook PROPERTIES PREFIX "" OUTPUT_NAME vnhook)
   target_link_libraries(vnhook PRIVATE vnhook_common gdi32 user32 winmm)
   add_custom_command(TARGET vnhook POST_BUILD
@@ -116,7 +134,9 @@ if(VNHOOK_X86_WIN32)
 
   add_executable(vnhook-inject src/inject/inject_win32.cpp)
   target_link_libraries(vnhook-inject PRIVATE vnhook_common shell32)
+endif()
 
+if(VNHOOK_X86_WIN32)
   # Development tool: renders the overlay off-screen and saves a screenshot.
   add_executable(overlay-preview
     tools/overlay_preview.cpp
@@ -127,9 +147,6 @@ if(VNHOOK_X86_WIN32)
     src/hook/overlay_panel.cpp
     src/hook/platform_win32.cpp)
   target_link_libraries(overlay-preview PRIVATE vnhook_common d3d9 gdi32 user32 winmm)
-elseif(WIN32)
-  message(WARNING "SiglusEngine and KiriKiri are 32-bit. Configure with `-A Win32` (MSVC) or an i686 MinGW "
-                  "toolchain to build vnhook.dll and vnhook-inject; only the client and translator are built now.")
 endif()
 
 # --- tests -------------------------------------------------------------------
@@ -145,14 +162,18 @@ if(VNHOOK_BUILD_TESTS)
     tests/test_kag_text.cpp
     tests/test_aokana_text.cpp
     tests/test_scn_text.cpp
+    tests/test_luca_text.cpp
     src/hook/aokana_text.cpp
     src/hook/frame_limit.cpp
     src/hook/kag_text.cpp
+    src/hook/luca_text.cpp
     src/hook/message.cpp
     src/hook/overlay.cpp
     src/hook/scn_text.cpp)
   if(VNHOOK_X86_WIN32)
     list(APPEND VNHOOK_TEST_SOURCES tests/test_callhook.cpp ${VNHOOK_HOOK_CORE})
+  elseif(VNHOOK_X64_WIN32)
+    list(APPEND VNHOOK_TEST_SOURCES tests/test_callhook_x64.cpp ${VNHOOK_HOOK_CORE})
   endif()
   add_executable(vnhook-tests ${VNHOOK_TEST_SOURCES})
   target_link_libraries(vnhook-tests PRIVATE vnhook_translate)

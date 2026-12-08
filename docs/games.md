@@ -7,15 +7,18 @@
 | Aokana - Four Rhythms Across the Blue (Steam) | Unity 2018.2 (Mono) | the game's official translation, in the overlay beside the Japanese |
 | Senren＊Banka (Steam) | KiriKiri Z (Yuzusoft's scene files) | the game's official translation, which the game shows with the Japanese |
 | Riddle Joker (Steam) | KiriKiri Z (Yuzusoft's scene files) | the same as Senren＊Banka |
+| Summer Pockets REFLECTION BLUE (Steam) | LUCA System, 64-bit | the game's official translation, in the overlay beside the Japanese |
 
 vnlearn works with all of them and has a game profile for each, so its tutor
-knows the setting and the cast. Aokana and the Yuzusoft games were tested on
-Windows only.
+knows the setting and the cast. Aokana, the Yuzusoft games and Summer Pockets
+REFLECTION BLUE were tested on Windows only.
 
 The hook recognizes engines, not titles, so other games may work too. Other
 SiglusEngine builds are located by byte signatures. Other KiriKiri games work
 if they run their scenario on KAG (set their macro names in `vnhook.ini`, see
-[KiriKiri](engines/kirikiri.md)) or play Yuzusoft's scene files. If something
+[KiriKiri](engines/kirikiri.md)) or play Yuzusoft's scene files. The 64-bit
+hook looks for Summer Pockets REFLECTION BLUE's code; other LUCA System games
+may share it, but none were tried. If something
 doesn't, `vnhook.log` says which hook failed; see also
 [Limitations](limitations.md).
 
@@ -52,3 +55,17 @@ so there is no overlay and no translator: the hook hands both to vnlearn.
 `vnhook-inject --name SenrenBanka.exe` (or `RiddleJoker.exe`), or
 `tools\play-windows.cmd -Game senren` (or `-Game riddlejoker`).
 How the hook works: [KiriKiri](engines/kirikiri.md), "Yuzusoft's scene files".
+
+## Summer Pockets REFLECTION BLUE
+
+Key/VISUAL ARTS, Steam app 3418570, version 1.4.2.2. The game is 64-bit, so
+it needs the 64-bit build (`build64`, see
+[Getting started](getting-started.md#64-bit-games)). The script holds the
+official English (and Chinese), so there is no translator: start the game,
+then `build64\bin\Release\vnhook-inject --name SummerPocketsRB.exe`, or
+`tools\play-windows.cmd -Game sprb`. As with Aokana, the overlay shows the
+English while the game shows Japanese, and the Japanese while it shows
+English; it follows the game's left+right click switch. The opening
+narration and a few other lines outside the message window aren't captured
+(see [Limitations](limitations.md)).
+How the hook works: [Summer Pockets REFLECTION BLUE](engines/luca.md).

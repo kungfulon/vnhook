@@ -2,16 +2,21 @@
 
 #include "../common/config.h"
 #include "../common/json.h"
-#include "aokana.h"
+#include "callhook.h"
 #include "frame_limit.h"
-#include "kirikiri.h"
 #include "log.h"
-#include "mono.h"
 #include "overlay.h"
 #include "overlay_renderer.h"
 #include "platform.h"
 #include "server.h"
-#include "siglus.h"
+#if VNHOOK_X64
+#  include "luca.h"
+#else
+#  include "aokana.h"
+#  include "kirikiri.h"
+#  include "mono.h"
+#  include "siglus.h"
+#endif
 
 namespace vnhook {
 
@@ -75,9 +80,13 @@ void hook_main() {
             OverlayStyle game_style = style;
             if (!y_configured && rep.overlay_y > 0) game_style.y = rep.overlay_y;
             std::string err;
+#if VNHOOK_X64
+            const bool started = start_dxgi_overlay_renderer(game_style, frame_limit, err);
+#else
             const bool started = rep.d3d_device_slot
                                      ? start_overlay_renderer(rep.d3d_device_slot, game_style, frame_limit, err)
                                      : start_dxgi_overlay_renderer(game_style, frame_limit, err);
+#endif
             if (started) {
                 if (style.enabled) rep.installed.push_back("overlay");
                 if (frame_limit > 0) log_line("frame limit: " + std::to_string(frame_limit) + " fps");
@@ -90,6 +99,17 @@ void hook_main() {
         set_hello(rep);
     };
 
+#if VNHOOK_X64
+    {
+        // Summer Pockets REFLECTION BLUE, the only 64-bit game so far. Installed
+        // once Steam's DRM has unpacked the game's code.
+        InstallReport pending;
+        pending.engine = "LUCA System";
+        pending.errors.push_back("hooks not installed yet: waiting for the game's code");
+        set_hello(pending);
+        install_luca_hooks(*out, parse_official_overlay(cfg["overlay_language"]), finish);
+    }
+#else
     if (is_kirikiri()) {
         // Installed from the game's main thread once its scripts run.
         InstallReport pending;
@@ -107,6 +127,7 @@ void hook_main() {
     } else {
         finish(install_siglus_hooks(*out));
     }
+#endif
     out->set_message_handler(on_client_message);
 
     std::string err;

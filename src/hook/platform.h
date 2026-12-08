@@ -29,6 +29,10 @@ void* loaded_module(const char* name);
 void* module_symbol(void* module, const char* name);
 
 void* alloc_exec(size_t size);
+// Executable memory within 2 GB of `target` (reachable by a rel32 jump from
+// it), or nullptr. For 64-bit processes; a 32-bit address space is that
+// close anyway.
+void* alloc_exec_near(const void* target, size_t size);
 // Writes `n` bytes over existing code, handling page protection and caches.
 bool patch_code(void* dst, const void* src, size_t n);
 // Replaces the 8 bytes at `dst` (8-byte aligned) in one atomic write, if they

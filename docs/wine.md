@@ -10,5 +10,6 @@
   host directly.
 * Cross-compile the Windows parts with MinGW-w64:
   `cmake -B build-win32 -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-i686.cmake`.
+  The 64-bit hook for Summer Pockets REFLECTION BLUE was not tried under Wine.
 * Install a font Wine can use for `overlay_font`, or set it to one you have
   (e.g. `DejaVu Sans`). GDI substitutes a fallback otherwise.

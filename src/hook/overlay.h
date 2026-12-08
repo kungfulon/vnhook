@@ -28,6 +28,14 @@ struct OverlayStyle {
     int toggle_key = 0x78;      // virtual-key code (F9); 0 disables the hotkey
 };
 
+// For games that ship an official translation (Aokana, Summer Pockets
+// REFLECTION BLUE), what the overlay shows. Auto: English while the game shows
+// Japanese, and the Japanese original while it shows another language.
+enum class OfficialOverlay { Auto, English, Japanese };
+
+// The overlay_language value of vnhook.ini: auto (or empty), en, ja.
+OfficialOverlay parse_official_overlay(const std::string& value);
+
 // Reads overlay_* keys from vnhook.ini values.
 OverlayStyle parse_overlay_style(const std::string& enabled, const std::string& font, const std::string& font_ja,
                                  const std::string& font_size, const std::string& width, const std::string& anchor,

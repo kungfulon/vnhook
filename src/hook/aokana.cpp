@@ -262,12 +262,6 @@ void install_thread(std::function<void(const InstallReport&)> done) {
 
 } // namespace
 
-OfficialOverlay parse_official_overlay(const std::string& value) {
-    if (value == "en" || value == "english") return OfficialOverlay::English;
-    if (value == "ja" || value == "jp" || value == "japanese") return OfficialOverlay::Japanese;
-    return OfficialOverlay::Auto;
-}
-
 void install_aokana_hooks(Broadcaster& out, OfficialOverlay overlay, std::function<void(const InstallReport&)> done) {
     g_out = &out;
     g_overlay = overlay;

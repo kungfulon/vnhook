@@ -20,6 +20,20 @@ cmake --build build --config Release
 cd build\bin\Release
 ```
 
+### 64-bit games
+
+SiglusEngine, KiriKiri and Aokana are 32-bit. Summer Pockets REFLECTION BLUE is
+64-bit and needs a 64-bit `vnhook.dll` and `vnhook-inject`, from a second
+build tree:
+
+```
+cmake -S . -B build64 -A x64
+cmake --build build64 --config Release
+```
+
+Its `build64\bin\Release` has the same programs. Each `vnhook-inject` loads
+its own `vnhook.dll`, and says so when the game has the other bitness.
+
 ## Run
 
 1. Put your LM Studio API token on the `api_key =` line of `vnhook-translate.ini`,
@@ -33,7 +47,8 @@ cd build\bin\Release
 For Aokana, `vnhook-inject --name Aokana.exe` is all it takes: the panel shows
 the official English while the game shows Japanese, and the Japanese while it
 shows English. The game's own **E** and **J** keys switch its language, and the
-panel follows at once.
+panel follows at once. Summer Pockets REFLECTION BLUE works the same way, from
+the 64-bit build: `build64\bin\Release\vnhook-inject --name SummerPocketsRB.exe`.
 
 Senren＊Banka shows Japanese and English together by itself (its main and
 sub text language), so there is no panel and no translator:
@@ -50,7 +65,7 @@ It attaches to the running game, or starts Re:LieF through Steam, injects the
 hook, and opens the vnlearn page (setting vnlearn up on first use). Then it
 runs the translator with the game's profile in that window. Closing the game
 stops the translator and vnlearn, and Ctrl-C stops them while the game keeps
-running. Options: `-Game anemoi`, `-Game aokana`, `-Game senren`, `-Game riddlejoker` (the last three: no translator), `-Exe PATH` to launch a non-Steam game,
+running. Options: `-Game anemoi`, `-Game aokana`, `-Game senren`, `-Game riddlejoker`, `-Game sprb` (the last four: no translator; `sprb` uses `build64`), `-Exe PATH` to launch a non-Steam game,
 `-Model`, `-Config`, `-NoTranslator`, `-NoLearn`. Logs and transcripts go to
 `%LOCALAPPDATA%\vnhook\logs`.
 
@@ -58,8 +73,8 @@ running. Options: `-Game anemoi`, `-Game aokana`, `-Game senren`, `-Game riddlej
 
 | Target | Platform | Purpose |
 |---|---|---|
-| `vnhook.dll` | Win32 x86 (Windows or Wine; Aokana and Yuzusoft's games tested on Windows only) | Hooks text, serves the feed, draws the in-game overlay |
-| `vnhook-inject.exe` | Win32 x86 (Windows or Wine) | Loads the DLL into a running or newly launched game |
+| `vnhook.dll` | Win32 x86 (Windows or Wine; Aokana and Yuzusoft's games tested on Windows only), and x64 for Summer Pockets REFLECTION BLUE (tested on Windows only) | Hooks text, serves the feed, draws the in-game overlay |
+| `vnhook-inject.exe` | Win32 x86 (Windows or Wine), and x64 in the 64-bit build | Loads the DLL into a running or newly launched game |
 | `vnhook-translate` | Windows, Linux, macOS | Translates the feed with an OpenAI-compatible LLM |
 | `vnhook-client` | Windows, Linux, macOS | Prints the raw feed (optionally to a file / clipboard) |
 | `overlay-preview.exe` | Windows | Renders the overlay off-screen to a BMP, for style tweaks |

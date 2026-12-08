@@ -38,6 +38,12 @@ int parse_key(std::string s, int def) {
 
 } // namespace
 
+OfficialOverlay parse_official_overlay(const std::string& value) {
+    if (value == "en" || value == "english") return OfficialOverlay::English;
+    if (value == "ja" || value == "jp" || value == "japanese") return OfficialOverlay::Japanese;
+    return OfficialOverlay::Auto;
+}
+
 OverlayStyle parse_overlay_style(const std::string& enabled, const std::string& font, const std::string& font_ja,
                                  const std::string& font_size, const std::string& width, const std::string& anchor,
                                  const std::string& y, const std::string& opacity, const std::string& key) {
