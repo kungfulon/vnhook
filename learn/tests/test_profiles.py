@@ -19,6 +19,10 @@ def test_builtin_profiles_name_the_cast_with_readings():
     assert senren["title"].startswith("Senren")
     for name in ("有地 将臣 (ありち まさおみ", "朝武 芳乃 (ともたけ よしの", "常陸 茉子", "ムラサメ", "レナ・リヒテナウアー", "馬庭 芦花"):
         assert name in senren["notes"]
+    riddlejoker = profiles["riddlejoker"]
+    assert riddlejoker["title"].startswith("Riddle Joker")
+    for name in ("在原 暁 (ありはら さとる", "在原 七海 (ありはら ななみ", "三司 あやせ", "式部 茉優", "二条院 羽月", "壬生 千咲"):
+        assert name in riddlejoker["notes"]
 
 
 def test_selected_profile_or_custom_fields_reach_the_tutor(tmp_path, monkeypatch):

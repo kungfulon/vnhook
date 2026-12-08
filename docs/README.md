@@ -1,5 +1,6 @@
 # vnhook documentation
 
+* [Supported games](games.md): what works, and how to start each game
 * [Getting started](getting-started.md): build, inject the hook, translate, the play script
 * [Translation](translation.md): how `vnhook-translate` prompts the model and cleans its output; models and hosted APIs
 * [In-game overlay](overlay.md): panel settings, the frame limiter, the preview tool

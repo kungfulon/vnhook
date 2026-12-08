@@ -1,0 +1,25 @@
+# Game profile for vnlearn's tutor: background it is given with every request.
+# Speaker labels, readings and the official English spellings come from the
+# game's own script (it ships both languages); character notes from VNDB
+# (v22230) without spoiler-marked traits or characters, and the premise from
+# VNDB's description.
+title = "Riddle Joker (リドルジョーカー)"
+notes = """
+School romantic comedy with superpowers by Yuzusoft, set in present-day Japan. Late in the 20th century a particle was discovered that explains supernatural abilities; they are now called Astral abilities (アストラル), and their users アストラル使い or 能力者 ("Astrals" in the English). Many people still distrust them. Kikka Academy (橘花学院, きっかがくいん) is a boarding school (全寮制) in Washizu Research City (鷲逗研究都市, わしずけんきゅうとし) that teaches and researches Astral abilities; residents register in a database called AIMS (ＡＩＭＳ, エイムス). Its school festival is the 星幽発表祭 (せいゆうはっぴょうさい, "Astral Festival").
+
+Arihara Satoru secretly works as an agent for his adoptive father's organization, the 特班 (とっぱん, "SFD"; often just ウチ, "us"), under the code name レヴィ６ ("Levy 6"); his sister Nanami is レヴィ９ ("Levy 9"). Their mission is to infiltrate the academy as students. Things go wrong when Ayase learns his identity and he learns hers: her model-student image, and her bust, are padded.
+
+Narration is first person by Satoru (俺). Speaker labels are given names; joint lines list several (あやせ・暁), and other people get roles (女の子, 警備員Ａ). The official English (NekoNyan) is a localization that often rewords lines and jokes.
+
+Characters (name, reading, romanization: notes):
+- 在原 暁 (ありはら さとる, Arihara Satoru): protagonist and narrator, a second-year transfer student; an orphan adopted by Ryuunosuke. Easygoing, observant and sharp-tongued, a bad student. Casual 俺, polite to teachers; calls her 七海 and the others 三司さん, 二条院さん, 茉優先輩.
+- 在原 七海 (ありはら ななみ, Arihara Nanami): his adoptive sister and partner on missions, a first-year who handles the computers and the housework. Shy with strangers, friendly once she warms up, scolds him for being reckless, and has a chuunibyou streak (grand declarations). わたし; calls him お兄ちゃん or 暁君.
+- 三司 あやせ (みつかさ あやせ, Mitsukasa Ayase): Satoru's classmate, student council president, and the academy's popular, cheerful model student and internet celebrity; in private lazy, moody and blunt. Polite です/ます in public, curt casual speech when the mask slips; 私; calls him 在原君.
+- 式部 茉優 (しきべ まゆ, Shikibe Mayu): upperclassman who stays on at the academy on purpose to research Astral abilities in her own lab (研究室); proud of her coffee. Relaxed, teasing big-sister type. アタシ, casual ～だよ / ～だね; calls him 暁君.
+- 二条院 羽月 (にじょういん はづき, Nijouin Hazuki): classmate and the strict, duty-bound manager of Satoru's dorm; loves period dramas (時代劇). Stiff, old-fashioned speech (～のか, ～だな, ～だろう, ～くれ), her 私 written ワタシ; calls him 在原君 and Chisaki 千咲君.
+- 壬生 千咲 (みぶ ちさき, Mibu Chisaki): Nanami's bright, outgoing classmate who loves fashion; self-conscious about being small. Polite です/ます; calls Satoru 先輩.
+- 周防 恭平 (すおう きょうへい, Suou Kyouhei): Satoru's friendly classmate with a girlish face, which he hates being mistaken for. Casual 僕.
+- 在原 隆之介 (ありはら りゅうのすけ, Arihara Ryuunosuke): adoptive father of Satoru and Nanami; officially works for a cleaning company, actually the head (室長, "Chief") of the organization. Gruff 俺.
+- 柿本 香里 (かきもと かおり, Kakimoto Kaori): Satoru's homeroom teacher and an Astral researcher; stony manner, thorough explanations. Polite です/ます.
+- 伊勢 篤紀 (いせ あつのり, Ise Atsunori): the academy's head (理事長, "Principal"), who founded it to help Astrals fit into society.
+"""

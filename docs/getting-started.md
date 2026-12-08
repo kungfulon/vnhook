@@ -9,12 +9,8 @@ SiglusEngine.exe ── vnhook.dll ──TCP 127.0.0.1:47100──  vnhook-trans
     draws overlay) ◀───┘                                    cache, glossary)          compatible API
 ```
 
-Built against SiglusEngine **1.1.141.3** (`anemoi`, Key/VISUAL ARTS), KiriKiri Z
-**1.3.3.7** (`Re:LieF 〜親愛なるあなたへ〜`, Steam) and Unity **2018.2** with Mono
-(`蒼の彼方のフォーリズム`, Steam version 1.22). Other SiglusEngine builds are
-located by byte signatures and may work. Other KiriKiri games work if they run
-their scenario on KAG (see [KiriKiri](engines/kirikiri.md)). If
-something doesn't, `vnhook.log` says which hook failed.
+[Supported games](games.md) lists the games vnhook was tested on, their engine
+versions, and what other games may work.
 
 ## Build (Windows)
 

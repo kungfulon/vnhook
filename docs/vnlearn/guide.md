@@ -82,7 +82,7 @@ quota, so only do this on a network you trust.
   **Explain in context** for a word's meaning in Vietnamese.
 * **Game** picks the profile that gives the tutor background: the setting,
   who narrates, and the cast with readings of their names and how they speak.
-  anemoi, Re:LieF, Aokana and Senren＊Banka come with vnlearn (`vnlearn/profiles/*.toml`, spoiler-free).
+  Every [supported game](../games.md) has one (`vnlearn/profiles/*.toml`, spoiler-free).
   For another game, choose **Custom** and write the notes there, or add a
   `learn/data/profiles/<name>.toml` with a `title` and `notes`. Such a file can
   also replace a built-in profile of the same name.

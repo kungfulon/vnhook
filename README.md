@@ -4,15 +4,11 @@ Read Japanese visual novels in the original. A DLL loaded into the game captures
 every line, speaker and choice it shows. A translator sends them to an LLM and
 draws the English inside the game window, just above the message box. vnlearn,
 a study companion, follows along in a web page with furigana, a dictionary and
-an AI tutor.
+an AI tutor. Games that ship an official English translation need no
+translator: their English appears in the game and under each line in vnlearn.
 
-| Game | Engine | English in the game |
-|---|---|---|
-| anemoi | SiglusEngine | LLM translation |
-| Re:LieF 〜親愛なるあなたへ〜 | KiriKiri Z (KAG) | LLM translation |
-| Aokana - Four Rhythms Across the Blue (Steam) | Unity (Mono) | the game's official translation, beside the Japanese |
-| Senren＊Banka (Steam) | KiriKiri Z (Yuzusoft's scene files) | the game's own: it shows Japanese and English together; the hook hands both to vnlearn |
-| Riddle Joker (Steam) | KiriKiri Z (Yuzusoft's scene files) | the same as Senren＊Banka |
+It supports games on SiglusEngine, KiriKiri (KAG and Yuzusoft's engine) and
+Unity: see [Supported games](docs/games.md).
 
 Start with [Getting started](docs/getting-started.md); the rest is in
 [docs](docs/README.md).
