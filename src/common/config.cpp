@@ -40,4 +40,8 @@ uint16_t parse_port(const std::string& s, uint16_t fallback) {
     return static_cast<uint16_t>(v);
 }
 
+std::string session_config_name(unsigned long pid) {
+    return "vnhook-" + std::to_string(pid) + ".ini";
+}
+
 } // namespace vnhook

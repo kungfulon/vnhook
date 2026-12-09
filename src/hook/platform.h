@@ -25,6 +25,10 @@ std::string main_module_name();
 // Directory (UTF-8, trailing separator) of the module containing this code.
 std::string self_dir();
 std::string get_env(const char* name);
+// Where vnhook-inject --config leaves this process's settings (see
+// session_config_name()); the file may not exist.
+std::string session_config_path();
+bool remove_file(const std::string& utf8_path);
 // A module already loaded into this process, by file name ("mono.dll"), or nullptr.
 void* loaded_module(const char* name);
 // An exported function or variable of a loaded module, or nullptr.

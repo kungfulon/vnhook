@@ -1,5 +1,9 @@
 // vnhook-inject: loads vnhook.dll into a running (or freshly launched) game
 // with CreateRemoteThread + LoadLibraryW. Works the same under Wine.
+//
+// Exit codes: 0 injected (or already loaded; with --watch, once the game has
+// exited), 1 failed, 2 bad arguments, 3 the game has the other bitness (the
+// message names its pid, so the other build's injector can take over).
 #ifndef WIN32_LEAN_AND_MEAN
 #  define WIN32_LEAN_AND_MEAN
 #endif
@@ -11,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "../common/config.h"
 #include "../common/utf.h"
 
 namespace {
@@ -85,23 +90,26 @@ bool module_loaded(DWORD pid, const std::wstring& dll_path) {
     return found;
 }
 
-bool inject(DWORD pid, const std::wstring& dll) {
+enum class Injected { Ok, Failed, WrongBitness };
+
+Injected inject(DWORD pid, const std::wstring& dll) {
     HANDLE proc = OpenProcess(PROCESS_CREATE_THREAD | PROCESS_QUERY_INFORMATION | PROCESS_VM_OPERATION |
                                   PROCESS_VM_WRITE | PROCESS_VM_READ,
                               FALSE, pid);
     if (!proc) {
         say("OpenProcess(" + std::to_string(pid) + ") failed: " + last_error_text());
-        return false;
+        return Injected::Failed;
     }
 
     BOOL self_wow = FALSE, target_wow = FALSE;
     IsWow64Process(GetCurrentProcess(), &self_wow);
     IsWow64Process(proc, &target_wow);
     if (self_wow != target_wow) {
-        say(sizeof(void*) == 8 ? "the game is 32-bit: use vnhook-inject and vnhook.dll from the 32-bit build"
-                               : "the game is 64-bit: use vnhook-inject and vnhook.dll from the 64-bit build");
+        const std::string which = "the game (pid " + std::to_string(pid) + ") is ";
+        say(which + (sizeof(void*) == 8 ? "32-bit: use vnhook-inject and vnhook.dll from the 32-bit build"
+                                         : "64-bit: use vnhook-inject and vnhook.dll from the 64-bit build"));
         CloseHandle(proc);
-        return false;
+        return Injected::WrongBitness;
     }
 
     const SIZE_T bytes = (dll.size() + 1) * sizeof(wchar_t);
@@ -132,7 +140,53 @@ bool inject(DWORD pid, const std::wstring& dll) {
     }
     if (remote) VirtualFreeEx(proc, remote, 0, MEM_RELEASE);
     CloseHandle(proc);
-    return ok;
+    return ok ? Injected::Ok : Injected::Failed;
+}
+
+// True once the process shows a top-level window of its own: by then a
+// Steam game's DRM has unpacked its code.
+bool has_window(DWORD pid) {
+    struct Search {
+        DWORD pid;
+        bool found;
+    } search{pid, false};
+    EnumWindows(
+        [](HWND w, LPARAM lp) -> BOOL {
+            auto* s = reinterpret_cast<Search*>(lp);
+            DWORD owner = 0;
+            GetWindowThreadProcessId(w, &owner);
+            if (owner == s->pid && IsWindowVisible(w) && !GetWindow(w, GW_OWNER)) {
+                s->found = true;
+                return FALSE;
+            }
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&search));
+    return search.found;
+}
+
+std::wstring temp_dir() {
+    wchar_t buf[MAX_PATH + 1];
+    DWORD n = GetTempPathW(MAX_PATH + 1, buf);
+    return n == 0 || n > MAX_PATH ? std::wstring() : std::wstring(buf, n);
+}
+
+// Copies `config` to where the hook loaded into `pid` looks for its settings.
+bool hand_over_config(DWORD pid, const std::wstring& config, std::wstring& written) {
+    const std::u16string name = vnhook::utf8_to_utf16(vnhook::session_config_name(pid));
+    written = temp_dir() + std::wstring(name.begin(), name.end());
+    if (CopyFileW(config.c_str(), written.c_str(), FALSE)) return true;
+    say("cannot copy " + u8(config) + " to " + u8(written) + ": " + last_error_text());
+    return false;
+}
+
+// Blocks until process `pid` exits.
+void watch(DWORD pid) {
+    HANDLE h = OpenProcess(SYNCHRONIZE, FALSE, pid);
+    if (!h) return;
+    WaitForSingleObject(h, INFINITE);
+    CloseHandle(h);
+    say("pid " + std::to_string(pid) + " exited");
 }
 
 DWORD launch(const std::wstring& exe, const std::vector<std::wstring>& args) {
@@ -157,13 +211,19 @@ DWORD launch(const std::wstring& exe, const std::vector<std::wstring>& args) {
 }
 
 void usage() {
-    say("usage: vnhook-inject [--name EXE | --pid PID | --launch EXE [ARGS...]] [--dll PATH] [--wait]\n"
+    say("usage: vnhook-inject [--name EXE | --pid PID | --launch EXE [ARGS...]] [options]\n"
         "\n"
-        "  --name EXE     inject into the running process named EXE (default: SiglusEngine.exe)\n"
-        "  --pid PID      inject into process PID\n"
-        "  --launch EXE   start EXE (remaining arguments are passed to it), then inject\n"
-        "  --dll PATH     hook DLL to load (default: vnhook.dll next to this program)\n"
-        "  --wait         keep looking until the process appears");
+        "  --name EXE           inject into the running process named EXE (default: SiglusEngine.exe)\n"
+        "  --pid PID            inject into process PID\n"
+        "  --launch EXE         start EXE (remaining arguments are passed to it), then inject\n"
+        "  --dll PATH           hook DLL to load (default: vnhook.dll next to this program)\n"
+        "  --config FILE        settings for the hook, read over the vnhook.ini next to the DLL\n"
+        "  --wait               keep looking until the process appears\n"
+        "  --wait-window        with --name: inject once the process shows a window (a Steam\n"
+        "                       game's DRM has unpacked it by then)\n"
+        "  --attach-if-running  with --launch: inject into EXE if it is already running\n"
+        "                       instead of starting it again\n"
+        "  --watch              stay until the game exits");
 }
 
 } // namespace
@@ -174,10 +234,11 @@ int main() {
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     std::wstring name = L"SiglusEngine.exe";
     std::wstring dll = self_dir() + L"vnhook.dll";
+    std::wstring config;
     std::wstring launch_exe;
     std::vector<std::wstring> launch_args;
     DWORD pid = 0;
-    bool wait = false;
+    bool wait = false, wait_window = false, attach_if_running = false, keep_watching = false;
 
     for (int i = 1; i < argc; ++i) {
         std::wstring a = argv[i];
@@ -188,8 +249,16 @@ int main() {
             pid = static_cast<DWORD>(wcstoul(argv[++i], nullptr, 10));
         } else if (a == L"--dll" && has_value) {
             dll = argv[++i];
+        } else if (a == L"--config" && has_value) {
+            config = argv[++i];
         } else if (a == L"--wait") {
             wait = true;
+        } else if (a == L"--wait-window") {
+            wait_window = true;
+        } else if (a == L"--attach-if-running") {
+            attach_if_running = true;
+        } else if (a == L"--watch") {
+            keep_watching = true;
         } else if (a == L"--launch" && has_value) {
             launch_exe = argv[++i];
             while (++i < argc) launch_args.push_back(argv[i]);
@@ -205,33 +274,63 @@ int main() {
         say("hook DLL not found: " + u8(dll));
         return 1;
     }
+    if (!config.empty()) {
+        config = full_path(config);
+        if (GetFileAttributesW(config.c_str()) == INVALID_FILE_ATTRIBUTES) {
+            say("settings file not found: " + u8(config));
+            return 1;
+        }
+    }
 
+    if (!launch_exe.empty() && attach_if_running) {
+        std::vector<DWORD> pids = find_processes(base_name(launch_exe));
+        if (!pids.empty()) {
+            pid = pids.front();
+            say(u8(base_name(launch_exe)) + " is already running (pid " + std::to_string(pid) + ")");
+            launch_exe.clear();
+        }
+    }
     if (!launch_exe.empty()) {
         pid = launch(launch_exe, launch_args);
         if (!pid) return 1;
         say("launched " + u8(base_name(launch_exe)) + " (pid " + std::to_string(pid) + ")");
     } else if (pid == 0) {
+        bool announced = false;
         for (;;) {
             std::vector<DWORD> pids = find_processes(name);
             if (!pids.empty()) {
                 pid = pids.front();
-                if (pids.size() > 1) say("several " + u8(name) + " processes; using pid " + std::to_string(pid));
-                break;
-            }
-            if (!wait) {
+                if (!wait_window || has_window(pid)) {
+                    if (pids.size() > 1) say("several " + u8(name) + " processes; using pid " + std::to_string(pid));
+                    break;
+                }
+                if (!announced) say("waiting for " + u8(name) + " (pid " + std::to_string(pid) + ") to show its window");
+                announced = true;
+            } else if (!wait) {
                 say(u8(name) + " is not running (use --wait to wait for it)");
                 return 1;
+            } else if (!announced) {
+                say("waiting for " + u8(name) + " to start");
+                announced = true;
             }
-            Sleep(1000);
+            Sleep(wait_window ? 500 : 1000);
         }
     }
 
     if (module_loaded(pid, dll)) {
         say("vnhook is already loaded in pid " + std::to_string(pid));
-        return 0;
+    } else {
+        std::wstring handed_over;
+        if (!config.empty() && !hand_over_config(pid, config, handed_over)) return 1;
+        const Injected result = inject(pid, dll);
+        if (result != Injected::Ok) {
+            // Nobody will read the settings: don't leave them to a later process with this pid.
+            if (!handed_over.empty()) DeleteFileW(handed_over.c_str());
+            return result == Injected::WrongBitness ? 3 : 1;
+        }
+        say("injected " + u8(base_name(dll)) + " into pid " + std::to_string(pid) +
+            "; connect with vnhook-client (log: " + u8(dll.substr(0, dll.find_last_of(L"\\/") + 1)) + "vnhook.log)");
     }
-    if (!inject(pid, dll)) return 1;
-    say("injected " + u8(base_name(dll)) + " into pid " + std::to_string(pid) +
-        "; connect with vnhook-client (log: " + u8(dll.substr(0, dll.find_last_of(L"\\/") + 1)) + "vnhook.log)");
+    if (keep_watching) watch(pid);
     return 0;
 }

@@ -48,8 +48,20 @@ void hook_main() {
     log_open(dir + "vnhook.log");
     log_line("loaded into " + module);
 
-    // vnhook.ini next to the DLL, overridden by environment variables.
+    // vnhook.ini next to the DLL, then the settings vnhook-inject --config
+    // left for this process (the launcher's per-game ones), then environment
+    // variables.
     auto cfg = read_config_file(dir + "vnhook.ini");
+    const std::string session = plat::session_config_path();
+    if (!session.empty()) {
+        const auto overrides = read_config_file(session);
+        if (!overrides.empty()) {
+            for (const auto& kv : overrides) cfg[kv.first] = kv.second;
+            log_line("settings from " + session);
+        }
+        // Read once: a later process that gets this pid must not inherit them.
+        plat::remove_file(session);
+    }
     std::string host = cfg.count("host") ? cfg["host"] : kDefaultHost;
     uint16_t port = parse_port(cfg["port"], kDefaultPort);
     std::string env_host = plat::get_env("VNHOOK_HOST");

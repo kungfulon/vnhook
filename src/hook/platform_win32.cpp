@@ -9,6 +9,7 @@
 
 #include <cstring>
 
+#include "../common/config.h"
 #include "../common/utf.h"
 
 namespace vnhook::plat {
@@ -132,6 +133,18 @@ std::string get_env(const char* name) {
     std::wstring buf(n, L'\0');
     n = GetEnvironmentVariableW(wn, &buf[0], n);
     return narrow(buf.data(), n);
+}
+
+std::string session_config_path() {
+    wchar_t buf[MAX_PATH + 1];
+    DWORD n = GetTempPathW(MAX_PATH + 1, buf);
+    if (n == 0 || n > MAX_PATH) return {};
+    return narrow(buf, n) + session_config_name(GetCurrentProcessId());
+}
+
+bool remove_file(const std::string& utf8_path) {
+    std::u16string w = utf8_to_utf16(utf8_path);
+    return DeleteFileW(reinterpret_cast<const wchar_t*>(w.c_str())) != 0;
 }
 
 void* loaded_module(const char* name) {
