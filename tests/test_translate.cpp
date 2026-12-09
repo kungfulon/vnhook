@@ -432,13 +432,46 @@ TEST(machine_translation_ends_and_wrapping) {
     CHECK(finalize_machine_translation("「ミユ……どこに行くの？」", "\"Miyu……where are you going？\"") ==
           "\"Miyu... where are you going?\"");
     CHECK(finalize_machine_translation("「……」", "......").empty());
+    // Ruby readings don't go to the engine; Japanese it left stands apart.
+    CHECK(machine_translation_input("「総羽愛乃《ふさばあいの》です」") == "総羽愛乃です");
+    CHECK(machine_translation_input("《注意》よく見て") == "《注意》よく見て");  // not after kanji: kept
+    CHECK(finalize_machine_translation("六花がテントに入った。", "Rikka entered theテント。") ==
+          "Rikka entered the テント.");
+    // Nothing translated: the line itself rather than a fragment or a web phrase.
+    CHECK(finalize_machine_translation("「おはよう」", "お") == "\"おはよう\"");
+    CHECK(finalize_machine_translation("「うん」", "Home") == "\"うん\"");
+    CHECK(finalize_machine_translation("「待って！」", "Contact Us!") == "\"待って！\"");
+    CHECK(finalize_machine_translation("近いのか……？", "Close...?") == "Close...?");  // 近い: it is
+    CHECK(finalize_machine_translation("「家に帰ろう」", "Home") == "\"Home\"");
+}
+
+TEST(libre_glossary_takes_the_names_in_the_line) {
+    const std::map<std::string, std::string> names = {
+        {"六花", "Rikka"}, {"速川六花", "Hayakawa Rikka"}, {"麦", "Mugi"}, {"健", "Ken"}, {"真", "Makoto"}};
+    using G = std::map<std::string, std::string>;
+    CHECK((libre_glossary(names, "六花ちゃん、待って！") == G{{"六花", "Rikka"}}));
+    CHECK(libre_glossary(names, "おはよう").empty());
+    // The longest name at a place, as LibreTranslate replaces them.
+    CHECK((libre_glossary(names, "速川六花です") == G{{"速川六花", "Hayakawa Rikka"}}));
+    CHECK((libre_glossary(names, "速川六花と六花") == G{{"六花", "Rikka"}, {"速川六花", "Hayakawa Rikka"}}));
+    // One-kanji names only where they read as the name.
+    CHECK((libre_glossary(names, "麦くん、健さんが呼んでる") == G{{"健", "Ken"}, {"麦", "Mugi"}}));
+    CHECK((libre_glossary(names, "麦。") == G{{"麦", "Mugi"}}));
+    CHECK(libre_glossary(names, "小麦粉を買った").empty());
+    CHECK(libre_glossary(names, "健康が一番").empty());
+    CHECK(libre_glossary(names, "真っ白な雪").empty());
+    CHECK((libre_glossary(names, "真って呼んで") == G{{"真", "Makoto"}}));
+    // Part of another word somewhere in the line: left out, as it would be replaced there too.
+    CHECK(libre_glossary(names, "麦は小麦が好き").empty());
+    CHECK(libre_glossary(names, "六花", 0).empty());
 }
 
 TEST(libre_requests_and_answers) {
     LibreSettings s;
     std::string body = libre_request_body(s, "おはよう");
     CHECK(has(body, "\"q\":\"おはよう\"") && has(body, "\"source\":\"ja\"") && has(body, "\"target\":\"en\""));
-    CHECK(has(body, "\"format\":\"text\"") && !has(body, "api_key"));
+    CHECK(has(body, "\"format\":\"text\"") && !has(body, "api_key") && !has(body, "glossary"));
+    CHECK(has(libre_request_body(s, "六花ちゃん", {{"六花", "Rikka"}}), "\"glossary\":{\"六花\":\"Rikka\"}"));
     s.api_key = "k";
     CHECK(has(libre_request_body(s, "x"), "\"api_key\":\"k\""));
 
@@ -460,7 +493,7 @@ TEST(libre_requests_and_answers) {
                            ok200("[{\"code\":\"en\",\"targets\":[\"ja\"]},{\"code\":\"ja\",\"targets\":[\"en\"]}]")}));
     s.url = "http://127.0.0.1:" + std::to_string(port) + "/";
     bool reached = false;
-    const bool translated = libre_translate(s, "どうして？", nullptr, out, err, &reached);
+    const bool translated = libre_translate(s, "どうして？", {}, nullptr, out, err, &reached);
     bool pair = false;
     const bool checked = libre_check(s, pair, err);
     srv.stop();
@@ -471,5 +504,5 @@ TEST(libre_requests_and_answers) {
     // Nothing listening: not reached (a local server still starting, say).
     s.url = "http://127.0.0.1:47196";
     s.timeout_ms = 2000;
-    CHECK(!libre_translate(s, "x", nullptr, out, err, &reached) && !reached);
+    CHECK(!libre_translate(s, "x", {}, nullptr, out, err, &reached) && !reached);
 }

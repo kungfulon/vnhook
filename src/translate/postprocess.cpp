@@ -1,5 +1,6 @@
 #include "postprocess.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstring>
 #include <vector>
@@ -299,6 +300,17 @@ std::string machine_translation_input(const std::string& ja) {
     // "I'm looking forward to it"); finalize_machine_translation puts them back.
     // Those inside the line stay: without them it does worse.
     std::string s = unwrapped(ja);
+    // Ruby: 総羽愛乃《ふさばあいの》 -> 総羽愛乃 (the reading only confuses it).
+    for (size_t open = s.find("《"); open != std::string::npos; open = s.find("《", open)) {
+        const size_t close = s.find("》", open);
+        const std::u32string before = decode(s.substr(0, open));
+        const char32_t base = before.empty() ? 0 : before.back();
+        if (close == std::string::npos || !((base >= 0x4E00 && base <= 0x9FFF) || base == 0x3005)) {
+            open += 3;
+            continue;
+        }
+        s.erase(open, close + 3 - open);
+    }
     std::string marks;
     for (std::string m = s; strip_suffix(m, kMarks, 4); s = m) marks = s.substr(m.size()) + marks;
     while (strip_suffix(s, kEllipses, 2)) {}
@@ -307,10 +319,54 @@ std::string machine_translation_input(const std::string& ja) {
     return s.empty() ? unwrapped(ja) : s + marks;
 }
 
+namespace {
+
+// Phrases the ja->en model learned from web pages and gives for short lines
+// it can't translate (うん -> "Home", 待って！ -> "Contact Us"), with the
+// words that would make them a translation after all (近い -> "Close").
+struct WebJunk {
+    const char* en;
+    std::vector<const char*> unless;
+};
+const WebJunk kWebJunk[] = {
+    {"home", {"ホーム", "家", "帰", "実家", "故郷"}},
+    {"close", {"近", "閉", "クローズ", "接戦", "惜し"}},
+    {"comment", {"コメント", "感想"}},
+    {"others", {"他", "ほか", "別"}},
+    {"contact us", {"連絡", "問い合わせ", "コンタクト"}},
+};
+
+// Whether the engine translated nothing: no English came back ("お" for
+// おはよう, as it copies what it can't translate), or a web phrase.
+bool machine_translation_failed(const std::string& inner, const std::string& en) {
+    if (std::none_of(en.begin(), en.end(), [](char c) { return std::isalpha(static_cast<unsigned char>(c)); }))
+        return true;
+    std::string bare;
+    for (char c : en) {
+        if (std::isalpha(static_cast<unsigned char>(c)) || c == ' ')
+            bare += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    bare = trim(bare);
+    for (const WebJunk& j : kWebJunk) {
+        if (bare != j.en) continue;
+        return std::none_of(j.unless.begin(), j.unless.end(),
+                            [&](const char* w) { return inner.find(w) != std::string::npos; });
+    }
+    return false;
+}
+
+} // namespace
+
 std::string finalize_machine_translation(const std::string& ja, const std::string& mt) {
-    // Japanese punctuation the engine copied.
+    // Japanese punctuation the engine copied; Japanese words it left
+    // untranslated stand apart from the English ("theテント" -> "the テント").
     std::string s;
+    auto japanese = [](char32_t c) { return (c >= 0x3041 && c <= 0x30FF) || (c >= 0x4E00 && c <= 0x9FFF) || c == 0x3005; };
+    auto latin = [](char32_t c) { return (c >= U'a' && c <= U'z') || (c >= U'A' && c <= U'Z'); };
+    char32_t prev = 0;
     for (char32_t c : decode(trim(mt))) {
+        if ((japanese(c) && latin(prev)) || (latin(c) && japanese(prev))) s += ' ';
+        prev = c;
         switch (c) {
         case U'。': s += "."; break;
         case U'、': s += ", "; break;
@@ -356,6 +412,9 @@ std::string finalize_machine_translation(const std::string& ja, const std::strin
     // Dots left alone ("....." for どうしよう……) say nothing.
     if (s.find_first_not_of(". ") == std::string::npos) s.clear();
     if (s.empty()) return s;
+    // Nothing translated: the line itself says more than a fragment of it, or
+    // a phrase that isn't in it.
+    if (machine_translation_failed(inner, s)) return w ? w->open_en + inner + w->close_en : inner;
 
     // The end of the line: the engine drops ? and ! and the ellipses that
     // machine_translation_input took off, or ends with "." instead.

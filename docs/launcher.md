@@ -106,7 +106,9 @@ folder too. Once it is installed, games translate with it.
 **Settings > Translation > Engine** chooses between the language model and
 LibreTranslate for every game; a game's Translation tab can choose otherwise.
 With the installed LibreTranslate, PLAY starts it on port 8766 (Settings
-changes it; one already running there is used) and STOP closes it. It takes a
+changes it; one already running there is used) through
+`libretranslate/vnhook-serve.py`, which keeps whole sentences
+([why](translation.md#libretranslate)), and STOP closes it. It takes a
 second or two to load its models, and the translator waits for it. *Server* in
 Settings can name another LibreTranslate instead (e.g. one on another
 computer, with its API key if it needs one); nothing is started then.
@@ -170,7 +172,7 @@ library.json     your games and settings
 sessions/        each game's hook settings
 logs/            session logs and translation transcripts
 cache/           translation caches, one per game profile and engine (a source build keeps them next to vnhook-translate)
-libretranslate/  LibreTranslate's Python environment (venv/), models (share/) and caches
+libretranslate/  LibreTranslate's Python environment (venv/), models (share/), caches and vnhook-serve.py
 vnlearn/venv     vnlearn's Python environment
 vnlearn/data     vnlearn's dictionaries, history and settings
 ```

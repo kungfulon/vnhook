@@ -230,9 +230,13 @@ void Session::start_libre() {
         log("LibreTranslate is already running at " + url);
         return;
     }
+    std::string err;
+    if (!fs::write_file_atomic(plan_.libre_script, libre_serve_script(), err)) {
+        log("LibreTranslate: " + err, true);
+        return;
+    }
     log("> " + sys::describe(plan_.libre_run));
     libre_ = std::make_unique<sys::Process>();
-    std::string err;
     auto out = log_;
     if (!libre_->start(plan_.libre_run, [out](const std::string& l) { out->add(LogSource::Libre, l); }, err)) {
         log("LibreTranslate: " + err, true);

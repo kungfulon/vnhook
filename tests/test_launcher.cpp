@@ -658,6 +658,10 @@ TEST(plan_translates_with_libretranslate) {
     CHECK(!has(p.translate.argv, "--model") && !has(p.translate.argv, "--api-key"));
     CHECK(after(p.libre_run.argv, "--port") == "8800" && after(p.libre_run.argv, "--load-only") == "ja,en");
     CHECK(p.libre_run.argv[0] == libre_setup(i.input(g)).python);
+    // Through the script that sets its decoding up.
+    CHECK(has(p.libre_run.argv, p.libre_script) &&
+          p.libre_script == fs::join(fs::join(fs::join(i.t.path, "data"), "libretranslate"), "vnhook-serve.py"));
+    CHECK(std::string(libre_serve_script()).find("length_penalty") != std::string::npos);
     // Its own cache, apart from the model's translations.
     CHECK(after(p.translate.argv, "--cache") ==
           fs::join(fs::join(fs::join(i.t.path, "data"), "cache"), "koikake.libretranslate.jsonl"));

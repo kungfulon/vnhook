@@ -135,21 +135,41 @@ vnhook-translate --engine libretranslate --libretranslate http://127.0.0.1:8766
 `cache/<title>.libretranslate.jsonl`, apart from the model's.
 
 It is much rougher than a good model. It translates each line on its own, so
-omitted subjects are guessed. Names are translated by their meaning (六花
-became "six flowers"), and short spoken lines are often wrong (どうしよう became "How
-to"). The profile's prompt and examples aren't used; speaker labels still go
-through its `[names]` glossary. LibreTranslate also accepts a glossary with
-each line, but with one it drops the words around the names (六花ちゃん、待って！
-became "Rikka"), so names in the text are left to it.
+omitted subjects are guessed, and short spoken lines are often wrong
+(どうしよう became "How to"). The profile's prompt and examples aren't used.
+
+**Names.** Each line goes with the profile's `[names]` found in it as
+LibreTranslate's glossary; without it, names are translated by their meaning
+(六花 became "six flowers" or "Rokuhana", 麦 "Wheat"). LibreTranslate first
+writes the English name into the Japanese, and if the name doesn't come back
+it translates with a placeholder (`V0Z`) instead. A one-kanji name is left out
+when it is part of another word in the line (健康, 小麦, 真っ白), as
+LibreTranslate would replace it there too.
+
+**Decoding.** Argos Translate, LibreTranslate's engine, decodes with
+`length_penalty=0.2`, which favours short translations. With a name in the
+line, the placeholder's translation often stopped right after it, and the
+glossary passed that on: 六花ちゃん、待って！ became "Rikka", おはよう、六花。
+"Rikka It is early today". The launcher starts LibreTranslate through
+`vnhook-serve.py` (in `libretranslate/` of its data folder), which sets
+CTranslate2's default, 1.0: "Rikka, wait!", "Good morning Rikka. It's early
+today". On 48 anemoi lines with names, lines under half the length of the
+model's translation went from 13 to 6. It also stopped most of the phrases the
+model learned from web pages ("Home", "Close", "Contact Us"), which it gave for
+86 of 658 lines, mostly short ones like うん or ねえ. A LibreTranslate started
+otherwise keeps Argos's settings.
 
 To help it, the translator:
 
-* sends the line without its 「」, （） or 『』 and without leading or trailing
-  …… (with them it misread more lines), then puts them back as `"`, `()` and
-  `...`;
+* sends the line without its 「」, （） or 『』, ruby readings (総羽愛乃《ふさばあいの》)
+  and leading or trailing …… (with them it misread more lines), then puts them
+  back as `"`, `()` and `...`;
 * restores a final `!`, `?` or `...!` the engine dropped;
-* turns Japanese punctuation it copied (。、！？…) into English, and
-  capitalizes the first word.
+* turns Japanese punctuation it copied (。、！？…) into English, sets
+  untranslated Japanese apart ("the テント"), and capitalizes the first word;
+* shows the Japanese line when nothing was translated: when no English came
+  back (おはよう gave "お") or only a web phrase the line doesn't contain.
+  About one line in seven, mostly interjections, ends up so.
 
 Each line takes 15–300 ms on a CPU, and the server loads in about a second.
 

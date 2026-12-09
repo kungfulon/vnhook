@@ -58,6 +58,7 @@ struct Plan {
     bool libre = false;
     int libre_port = 8766;
     sys::Command libre_run;
+    std::string libre_script;  // libre_serve_script(), written here before it starts
 
     // vnlearn, when it is wanted and installed (it is optional: see learn_setup()).
     bool learn = false;
@@ -108,6 +109,8 @@ PySetup learn_setup(const PlanInput& in);
 // (models, caches) stays in <data>/libretranslate.
 PySetup libre_setup(const PlanInput& in);
 PySetup extra_setup(Extra e, const PlanInput& in);
+// The Python script that starts the installed LibreTranslate (Plan::libre_script).
+const char* libre_serve_script();
 
 // "Python 3.12.1" or "3.12.1" -> 3, 12, 1. False if it isn't a version.
 bool parse_python_version(const std::string& text, int& major, int& minor, int& patch);

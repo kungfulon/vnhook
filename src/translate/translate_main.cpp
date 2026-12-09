@@ -160,18 +160,20 @@ private:
     bool libre() const { return opt_.engine == "libretranslate"; }
     const std::string& engine_id() const { return libre() ? opt_.engine : opt_.llm.model; }
 
-    // LibreTranslate. For a line (`for_line`), it waits while LibreTranslate
-    // starts (the launcher starts it with the game) and reports failures.
-    // False if aborted or failed.
+    // LibreTranslate, with the profile's names in `text` as its glossary.
+    // For a line (`for_line`), it waits while LibreTranslate starts (the
+    // launcher starts it with the game) and reports failures. False if
+    // aborted or failed.
     bool ask_libre(const Job& job, const std::string& text, const std::string& name_en, std::string& out,
                    bool for_line = true) {
         const auto start = std::chrono::steady_clock::now();
+        const auto glossary = libre_glossary(profile_.names, text);
         bool told_waiting = false;
         for (;;) {
             std::string err;
             bool reached = false;
             const auto stale = [&] { return queue_.stale(job); };
-            if (libre_translate(opt_.libre, text, stale, out, err, &reached)) return true;
+            if (libre_translate(opt_.libre, text, glossary, stale, out, err, &reached)) return true;
             if (err == "aborted" || stale()) return false;
             if (for_line && !reached && std::chrono::steady_clock::now() - start < std::chrono::seconds(90)) {
                 if (!told_waiting) {
@@ -193,6 +195,9 @@ private:
     std::string speaker_label(const Job& job, const std::string& name_ja) {
         std::string en = lookup_name(profile_, name_ja);
         if (!en.empty()) return en;
+        // Already English ("Name", "???"): nothing to translate.
+        if (std::all_of(name_ja.begin(), name_ja.end(), [](char c) { return static_cast<unsigned char>(c) < 0x80; }))
+            return name_ja;
         const std::string key = "Name\t" + name_ja;
         if (cache_.lookup(key, en)) return en;
         if (libre()) {

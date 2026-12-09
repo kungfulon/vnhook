@@ -209,12 +209,9 @@ void plan_translator(const PlanInput& in, Plan& plan) {
         }
         plan.libre = true;
         plan.libre_port = s.libre_port;
-        // Argos Translate logs every line it translates (eight log lines per
-        // line) unless its logger is turned down after it set it up.
-        plan.libre_run.argv = {ls.python, "-W", "ignore", "-c",
-                               "import sys, logging, argostranslate.utils as u; u.logger.setLevel(logging.WARNING); "
-                               "from libretranslate.main import main; sys.exit(main())",
-                               "--host", "127.0.0.1", "--port", std::to_string(s.libre_port), "--load-only", "ja,en"};
+        plan.libre_script = fs::join(ls.data, "vnhook-serve.py");
+        plan.libre_run.argv = {ls.python, "-W", "ignore", plan.libre_script, "--host", "127.0.0.1",
+                               "--port", std::to_string(s.libre_port), "--load-only", "ja,en"};
         plan.libre_run.cwd = ls.data;
         plan.libre_run.env = ls.env;
         libre_url = "http://127.0.0.1:" + std::to_string(s.libre_port);
@@ -511,6 +508,46 @@ PySetup libre_setup(const PlanInput& in) {
     }
     ls.installed = ls.steps.empty() && !ls.needs_python;
     return ls;
+}
+
+const char* libre_serve_script() {
+    return R"(# Starts LibreTranslate for vnhook-launcher, which writes this file each time.
+#
+# Argos Translate, LibreTranslate's engine, decodes with length_penalty=0.2, so
+# beam search favours short translations: lines lose their ends, and a line
+# with a name the glossary keeps often comes back as the name alone
+# (六花ちゃん、待って！ -> "Rikka"). CTranslate2's own default, 1.0, keeps
+# whole sentences. Argos also logs every line it translates.
+import logging
+import sys
+
+import ctranslate2
+
+_Translator = ctranslate2.Translator
+
+
+class Translator:
+    def __init__(self, *args, **kwargs):
+        self._translator = _Translator(*args, **kwargs)
+
+    def translate_batch(self, *args, **kwargs):
+        kwargs["length_penalty"] = 1.0
+        return self._translator.translate_batch(*args, **kwargs)
+
+    def __getattr__(self, name):
+        return getattr(self._translator, name)
+
+
+ctranslate2.Translator = Translator
+
+import argostranslate.utils
+
+argostranslate.utils.logger.setLevel(logging.WARNING)
+
+from libretranslate.main import main
+
+sys.exit(main())
+)";
 }
 
 PySetup extra_setup(Extra e, const PlanInput& in) {
