@@ -257,10 +257,29 @@ def build(zip_bytes: bytes, db_path: Path) -> int:
     return len(rows)
 
 
+def fold(s: str) -> str:
+    """Vietnamese without any diacritics: "thuyết" -> "thuyet", "đạo" -> "dao"."""
+    s = unicodedata.normalize("NFD", s.lower().replace("đ", "d"))
+    return "".join(ch for ch in s if not unicodedata.combining(ch))
+
+
+def _match_level(syllable: str):
+    """How to compare a typed syllable with a reading: as typed when it has
+    tone marks, ignoring tones when it has only vowel marks (thuyêt), and
+    ignoring every mark when it is plain ASCII (thuyet)."""
+    s = unicodedata.normalize("NFC", syllable.lower())
+    if s == fold(s):
+        return fold
+    if s == _strip_tone(s):
+        return _strip_tone
+    return lambda x: x
+
+
 class HanViet:
     def __init__(self, db_path: Path):
         self._con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, check_same_thread=False)
         self._cache: dict[str, tuple[list[str], list[str]]] = {}
+        self._by_reading: dict[str, set[str]] | None = None
 
     def _kanji(self, ch: str) -> tuple[list[str], list[str]]:
         if ch not in self._cache:
@@ -295,3 +314,31 @@ class HanViet:
         elif len(chars) >= 2 and chars[-1]["kanji"] == "長" and chars[-1]["on"]:
             chars[-1]["vi"] = "trưởng"  # 社長, 校長, 部長: the head of something
         return {"text": " ".join(c["vi"] or "?" for c in chars), "chars": chars}
+
+    def _readings_index(self) -> dict[str, set[str]]:
+        """Hán-Việt reading (with tones) -> kanji that have it. Built on first use."""
+        if self._by_reading is None:
+            index: dict[str, set[str]] = {}
+            for literal, vi in self._con.execute("SELECT literal, vi FROM kanji"):
+                for r in json.loads(vi):
+                    index.setdefault(r, set()).add(literal)
+            for literal, r in PREFERRED.items():
+                index.setdefault(r, set()).add(literal)
+            self._by_reading = index
+        return self._by_reading
+
+    def kanji_for(self, syllable: str) -> set[str]:
+        """Kanji read `syllable`; see _match_level for how marks are compared."""
+        key = _match_level(syllable)
+        target = key(unicodedata.normalize("NFC", syllable.lower()))
+        return {k for r, ks in self._readings_index().items() if key(r) == target for k in ks}
+
+    def matches(self, query: str, reading: dict | None) -> bool:
+        """Whether a word's computed reading (from word()) is the typed query."""
+        if not reading:
+            return False
+        parts = query.split()
+        chosen = [c["vi"] or "" for c in reading["chars"]]
+        return len(parts) == len(chosen) and all(
+            _match_level(p)(unicodedata.normalize("NFC", p.lower())) == _match_level(p)(c)
+            for p, c in zip(parts, chosen))

@@ -69,6 +69,8 @@ def hira_to_kata(s: str) -> str:
 
 
 JAPANESE_RE = re.compile(f"[ぁ-ゟ゠-ヿ{KANJI}]")
+# Letters and tone marks only Vietnamese uses (after NFKC, so precomposed).
+VIETNAMESE_RE = re.compile("[đăâêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]", re.I)
 
 
 def has_kanji(s: str) -> bool:
@@ -308,12 +310,38 @@ class Analyzer:
 
         if JAPANESE_RE.search(q):
             self._search_japanese(q, add)
+        elif VIETNAMESE_RE.search(q):  # thuyết minh: only Vietnamese has these letters
+            add("hanviet", f"Hán Việt “{q}”", self._search_hanviet(q))
         else:
             add("english", f"English “{q}”", self.dict.english(q))
             kana = romaji.to_hiragana(q)
             if kana:
                 self._search_japanese(kana, add, via=f"{q} → {kana}")
+            add("hanviet", f"Hán Việt “{q}”", self._search_hanviet(q))  # thuyet minh, without marks
         return groups
+
+    def _search_hanviet(self, q: str, limit: int = 30) -> list[Entry]:
+        """Words whose kanji are read, one syllable each, as the query's
+        Sino-Vietnamese syllables: words whose usual reading is the query
+        (説明 for "thuyết minh"), or, when there are none, words that match
+        only through another reading of a kanji (説 is also "duyệt")."""
+        syllables = q.lower().split()
+        if not self.hanviet or not 1 <= len(syllables) <= 6 or not all(s.isalpha() for s in syllables):
+            return []
+        chars = [self.hanviet.kanji_for(s) for s in syllables]
+        if not all(chars):
+            return []
+        ranked: dict[int, tuple] = {}
+        for form, entry in self.dict.spelled_with(chars):
+            reading = self.hanviet.word(form, entry.kana[0] if entry.kana else "")
+            # An alternate spelling (机 is also written 案) only counts as a near match.
+            usual = self.hanviet.matches(q, reading) and form == entry.kanji[0]
+            key = (not usual, not entry.common, form != entry.kanji[0], entry.id)
+            if entry.id not in ranked or key < ranked[entry.id][0]:
+                ranked[entry.id] = (key, entry)
+        best = sorted(ranked.values(), key=lambda x: x[0])
+        usual = [e for key, e in best if not key[0]]
+        return (usual or [e for _, e in best])[:limit]
 
     def _search_japanese(self, q: str, add, via: str = "") -> None:
         exact = self.dict.lookup(q, kata_to_hira(q), limit=10)

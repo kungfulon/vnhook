@@ -195,6 +195,23 @@ class Dictionary:
         ranked.sort(key=lambda x: x[0])
         return [e for _, e in ranked[:limit]]
 
+    def spelled_with(self, chars: list[set[str]], limit: int = 2000) -> list[tuple[str, Entry]]:
+        """(kanji spelling, entry) for spellings of exactly len(chars) characters
+        whose i-th character is in chars[i]: [{説, 税}, {明, 名}] finds 説明."""
+        n, found = len(chars), []
+        for first in sorted(chars[0]):
+            rows = self._con.execute(
+                "SELECT f.form, e.id, e.common, e.data FROM form f JOIN entry e ON e.id=f.entry_id "
+                "WHERE f.form>=? AND f.form<? AND f.kana=0 AND length(f.form)=?",
+                (first, first + "\U0010ffff", n),
+            ).fetchall()
+            for form, eid, common, data in rows:
+                if all(c in s for c, s in zip(form[1:], chars[1:])):
+                    found.append((form, _entry(eid, common, data)))
+            if len(found) >= limit:
+                break
+        return found
+
 
 def _entry(eid: int, common: int, data: str) -> Entry:
     d = json.loads(data)

@@ -18,8 +18,8 @@ web page:
   name); in Vietnamese it gives the Hán Việt of Sino-Japanese words, links them
   to the Vietnamese word with the same root and warns about false friends
   (勉強 miễn cưỡng means "học").
-* **Dictionary page:** look up any word on demand, typed in Japanese, romaji
-  or English. Conjugated forms are taken back to the dictionary form
+* **Dictionary page:** look up any word on demand, typed in Japanese, romaji,
+  English or Hán Việt. Conjugated forms are taken back to the dictionary form
   (食べさせられた → 食べる), a phrase is split into words, and longer words that
   start with the query are listed too.
 * **Study tools:** mark known words, so unknown ones stay underlined; a
@@ -78,6 +78,12 @@ Without the game, paste a line under "Paste a line manually".
   `ra-men`.
 * English: `eat` lists 食べる, 食う, 召し上がる… Words whose meaning is exactly
   the query come first.
+* Hán Việt, one syllable per kanji: `thuyết minh` finds 説明, `âm nhạc` 音楽,
+  `sự vụ sở` 事務所. Diacritics are optional (`thuyet minh` works too), but
+  without tone marks `an` also finds ân and ấn. Only words whose usual
+  reading is the query are listed; if there are none, words that match
+  through another reading of a kanji (説 is also duyệt) appear instead.
+  Text with Vietnamese letters (ư, đ, ế…) is searched only as Hán Việt.
 
 Each result has **+ Deck** (the card gets no sentence). The word panel's
 **Dictionary** button opens the page on that word, and `#dict=<word>` links

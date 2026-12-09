@@ -128,3 +128,18 @@ def test_search_english_and_romaji(analyzer):
     ids = [e["id"] for g in neko for e in g["entries"]]
     assert len(ids) == len(set(ids))  # each entry appears once
     assert analyzer.search("zzqqxx") == [] and analyzer.search("  ") == []
+
+
+@pytest.mark.skipif(not (DB.exists() and KDB.exists()), reason="dictionaries not built")
+def test_search_by_hanviet(analyzer):
+    def hanviet(q):
+        return next((_heads(g) for g in analyzer.search(q) if g["kind"] == "hanviet"), [])
+    assert hanviet("thuyết minh") == ["説明"]
+    assert hanviet("thuyet minh") == ["説明"]  # without diacritics
+    assert hanviet("Âm nhạc") == ["音楽"]
+    assert hanviet("ngân hàng") == ["銀行"]  # a word-level reading, not 言行 ngôn hành
+    assert hanviet("sự vụ sở") == ["事務所"]
+    assert "道" in hanviet("đạo") and "机" not in hanviet("an")  # 机 only through its spelling 案
+    groups = analyzer.search("thuyết minh")
+    assert [g["kind"] for g in groups] == ["hanviet"]  # Vietnamese letters: no English or romaji search
+    assert hanviet("xyzzy") == []
