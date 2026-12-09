@@ -10,13 +10,20 @@ translator: their English appears in the game and under each line in vnlearn.
 It supports games on SiglusEngine, KiriKiri (KAG and Yuzusoft's engine), Unity,
 Prototype's LUCA System and AMUSE CRAFT's PAL: see [Supported games](docs/games.md).
 
-Start with [Getting started](docs/getting-started.md); the rest is in
+`vnhook-launcher`, the [game library](docs/launcher.md), plays your Steam and
+other games with all of this in one click, with settings for each game. Start
+with [Getting started](docs/getting-started.md) to build it; the rest is in
 [docs](docs/README.md).
 
 ## Third-party data and software
 
-vnhook includes no third-party code. vnlearn installs the packages below from
-PyPI (`learn/requirements.txt`) and downloads the dictionaries during its setup;
+The repository includes no third-party code. Configuring the build downloads
+the libraries `vnhook-launcher` is built with:
+[Dear ImGui](https://github.com/ocornut/imgui) (MIT),
+[stb_image](https://github.com/nothings/stb) (public domain, or MIT) and, on
+macOS and Linux, [GLFW](https://www.glfw.org/) (zlib); a package carries their
+licenses in `licenses/`. vnlearn installs the packages below from PyPI
+(`learn/requirements.txt`) and downloads the dictionaries during its setup;
 neither is part of this repository.
 
 **Dictionaries.** vnlearn uses the

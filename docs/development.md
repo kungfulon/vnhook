@@ -27,8 +27,20 @@ src/hook/       platform.h + platform_win32.cpp: the only OS interface of the ho
                 server.*, log.*, hook_main.*, dllmain.cpp
 src/translate/  profile, LLM client (streaming SSE), output clean-up, cache, translator main
 src/inject/     Win32 injector (CreateRemoteThread + LoadLibraryW)
+src/launcher/   vnhook-launcher, the game library (Dear ImGui):
+                steam.*         Steam's library folders, app manifests and artwork (VDF)
+                gameinfo.*      a game folder: PE bitness, engine, likely programs
+                presets.*       the tested games and what each needs
+                library.*       library.json: games, their settings, shared settings
+                components.*    finding the hook, translator, profiles and vnlearn
+                plan.*          a game + settings -> the commands to run (portable, tested)
+                session.*       runs a plan: injector, translator, vnlearn; the log
+                system.h        processes, dialogs, paths: system_win32.cpp, system_posix.cpp
+                app.*, widgets.*, images.*   the window's contents
+                main_win32.cpp  Win32 + Direct3D 11; main_glfw.cpp GLFW + OpenGL 3
 profiles/       per-game prompt + glossary (anemoi.ini, relief.ini, koikake.ini; the games with an official English need none)
-config/         default vnhook.ini / vnhook-translate.ini
+config/         default vnhook.ini / vnhook-translate.ini, the package's README.txt
+tools/          play scripts, package-windows.ps1, make_icon.py (the launcher's icon)
 ```
 
 ## Tests
@@ -40,6 +52,7 @@ ctest --test-dir build -C Release        # or run build\bin\Release\vnhook-tests
 
 The 32-bit build compiles the hook for SiglusEngine, KiriKiri, Aokana and PAL,
 the 64-bit build (`build64`, `-A x64`) for Summer Pockets REFLECTION BLUE;
-both run the portable tests. The call-site and entry stub tests run in a Windows
+both run the portable tests, including the launcher's (Steam files, the
+library, launch plans). The call-site and entry stub tests run in a Windows
 build of either bitness, each for its own stubs. vnlearn has its own tests;
 see [vnlearn internals](vnlearn/internals.md).

@@ -1,5 +1,6 @@
 #include "json.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 
@@ -95,7 +96,98 @@ bool Json::get_bool(const std::string& key, bool def) const {
     return v && v->kind == Bool ? v->b : def;
 }
 
+Json Json::make_string(std::string utf8) {
+    Json j;
+    j.kind = String;
+    j.s = std::move(utf8);
+    return j;
+}
+
+Json Json::make_number(double v) {
+    Json j;
+    j.kind = Number;
+    j.n = v;
+    return j;
+}
+
+Json Json::make_bool(bool v) {
+    Json j;
+    j.kind = Bool;
+    j.b = v;
+    return j;
+}
+
+Json Json::make_array() {
+    Json j;
+    j.kind = Array;
+    return j;
+}
+
+Json Json::make_object() {
+    Json j;
+    j.kind = Object;
+    return j;
+}
+
+Json& Json::set(const std::string& key, Json v) {
+    kind = Object;
+    for (auto& m : members) {
+        if (m.first == key) {
+            m.second = std::move(v);
+            return m.second;
+        }
+    }
+    members.emplace_back(key, std::move(v));
+    return members.back().second;
+}
+
 namespace {
+
+void serialize(const Json& v, int indent, int level, std::string& out) {
+    auto newline = [&](int lvl) {
+        if (indent <= 0) return;
+        out += '\n';
+        out.append(static_cast<size_t>(indent * lvl), ' ');
+    };
+    switch (v.kind) {
+    case Json::Null: out += "null"; break;
+    case Json::Bool: out += v.b ? "true" : "false"; break;
+    case Json::Number: {
+        char tmp[32];
+        if (v.n == std::floor(v.n) && std::fabs(v.n) < 9007199254740992.0)
+            std::snprintf(tmp, sizeof(tmp), "%.0f", v.n);
+        else if (std::isfinite(v.n))
+            std::snprintf(tmp, sizeof(tmp), "%.17g", v.n);
+        else
+            std::snprintf(tmp, sizeof(tmp), "null");
+        out += tmp;
+        break;
+    }
+    case Json::String: json_escape(out, v.s); break;
+    case Json::Array:
+        out += '[';
+        for (size_t i = 0; i < v.items.size(); ++i) {
+            if (i) out += ',';
+            newline(level + 1);
+            serialize(v.items[i], indent, level + 1, out);
+        }
+        if (!v.items.empty()) newline(level);
+        out += ']';
+        break;
+    case Json::Object:
+        out += '{';
+        for (size_t i = 0; i < v.members.size(); ++i) {
+            if (i) out += ',';
+            newline(level + 1);
+            json_escape(out, v.members[i].first);
+            out += indent > 0 ? ": " : ":";
+            serialize(v.members[i].second, indent, level + 1, out);
+        }
+        if (!v.members.empty()) newline(level);
+        out += '}';
+        break;
+    }
+}
 
 struct Parser {
     const std::string& t;
@@ -240,6 +332,12 @@ bool json_parse(const std::string& text, Json& out) {
     if (!p.value(out)) return false;
     p.ws();
     return p.i == text.size();
+}
+
+std::string json_serialize(const Json& v, int indent) {
+    std::string out;
+    serialize(v, indent, 0, out);
+    return out;
 }
 
 } // namespace vnhook

@@ -1,0 +1,499 @@
+// The game library's logic: Steam's files, game folders, the library file and
+// launch plans. Fixtures are written to a temporary folder.
+#include <algorithm>
+#include <chrono>
+#include <filesystem>
+#include <string>
+
+#include "../src/common/config.h"
+#include "../src/common/json.h"
+#include "../src/launcher/components.h"
+#include "../src/launcher/fs.h"
+#include "../src/launcher/gameinfo.h"
+#include "../src/launcher/library.h"
+#include "../src/launcher/line_splitter.h"
+#include "../src/launcher/plan.h"
+#include "../src/launcher/presets.h"
+#include "../src/launcher/steam.h"
+#include "check.h"
+
+using namespace vnhook;
+using namespace vnhook::launcher;
+
+namespace {
+
+// A temporary folder, removed with everything in it at the end of the test.
+struct TempDir {
+    std::string path;
+    TempDir() {
+        const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+        path = fs::from_path(std::filesystem::temp_directory_path() / ("vnhook-test-" + std::to_string(stamp)));
+        fs::make_dirs(path);
+    }
+    ~TempDir() {
+        std::error_code ec;
+        std::filesystem::remove_all(fs::to_path(path), ec);
+    }
+    std::string file(const std::string& rel, const std::string& data = "x") const {
+        std::string p = fs::join(path, rel);
+        std::string err;
+        fs::write_file_atomic(p, data, err);
+        return p;
+    }
+};
+
+// Just enough of a PE header for pe_bits().
+std::string fake_pe(int bits) {
+    std::string b(0x100, '\0');
+    b[0] = 'M';
+    b[1] = 'Z';
+    b[0x3C] = static_cast<char>(0x80);
+    b[0x80] = 'P';
+    b[0x81] = 'E';
+    if (bits == 32) {
+        b[0x84] = 0x4C;
+        b[0x85] = 0x01;
+    } else {
+        b[0x84] = 0x64;
+        b[0x85] = static_cast<char>(0x86);
+    }
+    return b;
+}
+
+bool has(const std::vector<std::string>& v, const std::string& s) {
+    return std::find(v.begin(), v.end(), s) != v.end();
+}
+
+// The argument after `flag`, or "".
+std::string after(const std::vector<std::string>& v, const std::string& flag) {
+    auto it = std::find(v.begin(), v.end(), flag);
+    return it == v.end() || it + 1 == v.end() ? std::string() : *(it + 1);
+}
+
+} // namespace
+
+TEST(json_serialize_roundtrip_and_pretty) {
+    Json o = Json::make_object();
+    o.set("name", Json::make_string("\xE8\x8A\xB1 \"q\""));
+    o.set("n", Json::make_number(1518770));
+    o.set("f", Json::make_number(0.25));
+    o.set("ok", Json::make_bool(true));
+    Json a = Json::make_array();
+    a.items.push_back(Json::make_number(-3));
+    o.set("list", a);
+    o.set("empty", Json::make_object());
+    o.set("n", Json::make_number(7));  // replaces, keeps its place
+    const std::string compact = json_serialize(o);
+    CHECK(compact == "{\"name\":\"\xE8\x8A\xB1 \\\"q\\\"\",\"n\":7,\"f\":0.25,\"ok\":true,\"list\":[-3],\"empty\":{}}");
+    const std::string pretty = json_serialize(o, 2);
+    CHECK(pretty.find("\n  \"n\": 7,") != std::string::npos);
+    Json back;
+    CHECK(json_parse(pretty, back));
+    CHECK(back.get_string("name") == o.get_string("name"));
+    CHECK(back.get_number("f") == 0.25);
+}
+
+TEST(vdf_parses_library_folders) {
+    const std::string text =
+        "\"libraryfolders\"\n{\n"
+        "\t\"0\"\n\t{\n\t\t\"path\"\t\t\"F:\\\\Games\\\\Steam\"\n\t\t\"apps\"\n\t\t{\n\t\t\t\"1044620\"\t\t\"100\"\n\t\t}\n\t}\n"
+        "\t// a comment\n"
+        "\t\"1\" { \"path\" \"D:\\\\Library\" \"label\" \"\" }\n"
+        "\t\"key\" \"value\" [$WIN32]\n"
+        "}\n";
+    VdfNode root;
+    CHECK(vdf_parse(text, root));
+    const VdfNode* lf = root.find("LibraryFolders");  // keys ignore case
+    CHECK(lf && lf->block && lf->children.size() == 3);
+    if (lf && lf->children.size() == 3) {
+        CHECK(lf->children[0].get("path") == "F:\\Games\\Steam");
+        CHECK(lf->children[1].get("path") == "D:\\Library");
+        CHECK(lf->find("0")->find("apps")->get("1044620") == "100");
+        CHECK(lf->get("key") == "value");
+    }
+    VdfNode bad;
+    CHECK(!vdf_parse("\"a\" { \"b\" \"c\"", bad));
+}
+
+TEST(steam_libraries_apps_and_art) {
+    TempDir t;
+    const std::string root = fs::join(t.path, "Steam");
+    const std::string lib2 = fs::join(t.path, "Lib2");
+    std::string lib2_escaped;
+    for (char c : lib2) {
+        lib2_escaped += c;
+        if (c == '\\') lib2_escaped += '\\';
+    }
+    t.file("Steam/steamapps/libraryfolders.vdf", "\"libraryfolders\" { \"0\" { \"path\" \"" + lib2_escaped +
+                                                     "\" } \"1\" { \"path\" \"" + lib2_escaped + "\" } }");
+    t.file("Steam/steamapps/appmanifest_1144400.acf",
+           "\"AppState\" { \"appid\" \"1144400\" \"name\" \"Senren\xEF\xBC\x8A" "Banka\" \"installdir\" \"SenrenBanka\" "
+           "\"StateFlags\" \"4\" }");
+    t.file("Lib2/steamapps/appmanifest_3418570.acf",
+           "\"AppState\" { \"appid\" \"3418570\" \"name\" \"Summer Pockets REFLECTION BLUE\" "
+           "\"installdir\" \"Summer Pockets REFLECTION BLUE\" \"StateFlags\" \"1026\" }");
+    t.file("Lib2/steamapps/appmanifest_10.acf", "not a manifest");
+    CHECK(is_steam_root(root));
+
+    const auto libs = steam_libraries(root);
+    CHECK(libs.size() == 2);  // the root, then Lib2 once
+
+    const auto apps = steam_apps(root);
+    CHECK(apps.size() == 2);
+    if (apps.size() == 2) {
+        CHECK(apps[0].appid == 1144400);  // sorted by name
+        CHECK(apps[0].installed);
+        CHECK(apps[0].dir == fs::join(fs::join(root, "steamapps/common"), "SenrenBanka"));
+        CHECK(apps[1].appid == 3418570);
+        CHECK(!apps[1].installed);  // 1026: updating
+    }
+    SteamApp app;
+    CHECK(find_steam_app(root, 3418570, app) && app.library == lib2);
+    CHECK(!find_steam_app(root, 42, app));
+
+    // Steam since 2024 keeps art under a folder per game, some in hashed subfolders.
+    const std::string cover = t.file("Steam/appcache/librarycache/1144400/abc123/library_600x900.jpg");
+    const std::string hero = t.file("Steam/appcache/librarycache/1144400/library_hero.jpg");
+    const std::string old_logo = t.file("Steam/appcache/librarycache/1144400_logo.png");
+    const SteamArt art = steam_art(root, 1144400);
+    CHECK(art.cover == cover);
+    CHECK(art.hero == hero);
+    CHECK(art.logo == old_logo);
+    CHECK(art.header.empty());
+    CHECK(steam_run_url(1144400) == "steam://rungameid/1144400");
+}
+
+TEST(game_folder_inspection) {
+    TempDir t;
+    const std::string exe32 = t.file("a/Game.exe", fake_pe(32));
+    const std::string exe64 = t.file("b/Game.exe", fake_pe(64));
+    CHECK(pe_bits(exe32) == 32);
+    CHECK(pe_bits(exe64) == 64);
+    CHECK(pe_bits(t.file("c/readme.txt", "MZ but not a program")) == 0);
+    CHECK(pe_bits(fs::join(t.path, "missing.exe")) == 0);
+
+    t.file("kk/data.xp3");
+    CHECK(guess_engine(fs::join(t.path, "kk")) == "KiriKiri");
+    t.file("sg/SceneEN.pck");
+    CHECK(guess_engine(fs::join(t.path, "sg")) == "SiglusEngine");
+    t.file("un/UnityPlayer.dll");
+    CHECK(guess_engine(fs::join(t.path, "un")) == "Unity");
+    t.file("luca/files/SCRIPT.PAK");
+    CHECK(guess_engine(fs::join(t.path, "luca")) == "LUCA System");
+    CHECK(guess_engine(fs::join(t.path, "a")).empty());
+
+    t.file("p/unins000.exe", std::string(5000, 'x'));
+    t.file("p/Game.exe", std::string(100, 'x'));
+    t.file("p/UnityCrashHandler32.exe", std::string(200, 'x'));
+    t.file("p/Tool.exe", std::string(50, 'x'));
+    const auto programs = candidate_programs(fs::join(t.path, "p"));
+    CHECK(programs.size() == 4);
+    if (programs.size() == 4) {
+        CHECK(programs[0] == "Game.exe");
+        CHECK(programs[1] == "Tool.exe");
+    }
+}
+
+TEST(presets_are_found_by_steam_id_and_program) {
+    const Preset* p = find_preset_by_steam(3418570);
+    CHECK(p && std::string(p->id) == "sprb" && p->bits == 64 && p->official_english);
+    CHECK(!find_preset_by_steam(0));
+    CHECK(find_preset_by_program("KOIKAKE.EXE", "D:/Games/whatever") == find_preset("koikake"));
+    // SiglusEngine.exe is every SiglusEngine game: only anemoi's folder means anemoi.
+    CHECK(find_preset_by_program("SiglusEngine.exe", "C:/Games/anemoi") == find_preset("anemoi"));
+    CHECK(!find_preset_by_program("SiglusEngine.exe", "C:/Games/Other"));
+    for (const auto& pr : presets()) {
+        // A game with an official English has no translator profile, the others one.
+        CHECK(pr.official_english == (pr.translate_profile == nullptr));
+    }
+}
+
+TEST(library_roundtrip) {
+    Library lib;
+    lib.settings.model = "gpt-5.4-mini";
+    lib.settings.learn = false;
+    lib.settings.learn_port = 9000;
+    Game g;
+    g.id = "aokana";
+    g.title = "Aokana";
+    g.preset = "aokana";
+    g.source = Source::Steam;
+    g.steam_app = 1044620;
+    g.dir = "F:\\Games\\Steam\\steamapps\\common\\Aokana";
+    g.exe = g.dir + "\\Aokana.exe";
+    g.bits = 32;
+    g.start = StartMode::Launch;
+    g.hook["overlay_font_size"] = "0.040";
+    g.translator = Toggle::Off;
+    g.translate["model"] = "m";
+    g.learn = Toggle::On;
+    g.learn_profile = "aokana";
+    g.last_played = 1796751295;
+    g.play_seconds = 3600;
+    lib.games.push_back(g);
+    Game h;
+    h.id = "aokana";  // a duplicate id gets a new one on load
+    h.title = "Koi x Shin Ai Kanojo";
+    lib.games.push_back(h);
+
+    Library back;
+    std::string err;
+    CHECK(library_from_json(library_to_json(lib), back, err));
+    CHECK(back.settings.model == "gpt-5.4-mini" && !back.settings.learn && back.settings.learn_port == 9000);
+    CHECK(back.games.size() == 2);
+    if (back.games.size() == 2) {
+        const Game& a = back.games[0];
+        CHECK(a.id == "aokana" && a.source == Source::Steam && a.steam_app == 1044620 && a.exe == g.exe);
+        CHECK(a.bits == 32 && a.start == StartMode::Launch && a.translator == Toggle::Off && a.learn == Toggle::On);
+        CHECK(a.hook.at("overlay_font_size") == "0.040" && a.translate.at("model") == "m");
+        CHECK(a.last_played == 1796751295 && a.play_seconds == 3600);
+        CHECK(back.games[1].id == "koi-x-shin-ai-kanojo");
+    }
+    CHECK(back.unique_id("aokana") == "aokana-2");
+    CHECK(slug("Senren\xEF\xBC\x8A" "Banka: Deluxe!") == "senren-banka-deluxe");
+    CHECK(!library_from_json("[1,2]", back, err));
+
+    TempDir t;
+    Library empty;
+    CHECK(load_library(fs::join(t.path, "missing.json"), empty, err) && empty.games.empty());
+}
+
+TEST(split_args_redact_and_wine_paths) {
+    CHECK((split_args("-a \"two words\"  b\"c d\"e \"\"") ==
+           std::vector<std::string>{"-a", "two words", "bc de", ""}));
+    CHECK(split_args("   ").empty());
+    CHECK(redact("vnhook-translate --api-key sk-123 --model m") == "vnhook-translate --api-key **** --model m");
+    CHECK(redact("x --api-key \"a b\" y") == "x --api-key **** y");
+    CHECK(to_wine_path("/home/me/.wine/drive_c/Games/anemoi/SiglusEngine.exe", "/home/me/.wine") ==
+          "C:\\Games\\anemoi\\SiglusEngine.exe");
+    CHECK(to_wine_path("/Users/me/vn/koikake.exe", "/home/me/.wine") == "Z:\\Users\\me\\vn\\koikake.exe");
+    CHECK(to_wine_path("/home/me/.wine/drive_cx/a", "/home/me/.wine") == "Z:\\home\\me\\.wine\\drive_cx\\a");
+    CHECK(to_wine_path("C:\\already", "") == "C:\\already");
+    CHECK(session_config_name(4242) == "vnhook-4242.ini");
+}
+
+TEST(line_splitter_keeps_what_a_terminal_shows) {
+    std::vector<std::string> lines;
+    LineSplitter s([&](const std::string& l) { lines.push_back(l); });
+    const std::string out = "one\r\ntwo\n  1%\r 50%\r100%\ndone\r";
+    // Fed in pieces, split between \r and \n.
+    s.feed(out.data(), 4);
+    s.feed(out.data() + 4, out.size() - 4);
+    s.feed("\nlast", 5);
+    s.finish();
+    CHECK((lines == std::vector<std::string>{"one", "two", "100%", "done", "last"}));
+}
+
+namespace {
+
+// An installed package: hook folders, translator, profiles, vnlearn.
+struct Install {
+    TempDir t;
+    Components c;
+    Settings s;
+    Install() {
+        t.file("x86/vnhook.dll", fake_pe(32));
+        t.file("x86/vnhook-inject.exe", fake_pe(32));
+        t.file("x64/vnhook.dll", fake_pe(64));
+        t.file("x64/vnhook-inject.exe", fake_pe(64));
+        t.file("x64/vnhook.ini", "port = 47100\n");
+        t.file("vnhook-translate.exe", fake_pe(64));
+        t.file("profiles/koikake.ini", "[game]\ntitle = koikake\n");
+        t.file("learn/vnlearn/__main__.py");
+        t.file("learn/requirements.txt");
+        t.file("learn/vnlearn/profiles/koikake.toml", "title = \"Koi x Shin Ai Kanojo\"\nnotes = \"\"\n");
+        c = locate_components(s, t.path);
+        // On macOS and Linux the translator has no .exe suffix.
+        c.translator = fs::join(t.path, "vnhook-translate.exe");
+    }
+    PlanInput input(const Game& g, bool windows = true) const {
+        PlanInput in;
+        in.game = &g;
+        in.settings = &s;
+        in.components = &c;
+        in.data_dir = fs::join(t.path, "data");
+        in.timestamp = "20261209-120000";
+        in.windows = windows;
+        in.uv = "uv";
+        return in;
+    }
+};
+
+} // namespace
+
+TEST(components_found_in_a_package) {
+    Install i;
+    CHECK(i.c.hook32 == fs::join(i.t.path, "x86"));
+    CHECK(i.c.hook64 == fs::join(i.t.path, "x64"));
+    CHECK(i.c.profiles == fs::join(i.t.path, "profiles"));
+    CHECK(i.c.learn == fs::join(i.t.path, "learn"));
+    CHECK(!is_hook_dir(i.c.hook32, 64));
+    const auto lp = learn_profiles(i.c.learn);
+    CHECK(lp.size() == 1 && lp[0].id == "koikake" && lp[0].title == "Koi x Shin Ai Kanojo");
+    const auto tp = translate_profiles(i.c.profiles);
+    CHECK(tp.size() == 1 && tp[0].id == "koikake.ini");
+}
+
+TEST(plan_steam_game_attaches_once_its_window_shows) {
+    Install i;
+    Game g;
+    g.id = "sprb";
+    g.title = "Summer Pockets REFLECTION BLUE";
+    g.preset = "sprb";
+    g.source = Source::Steam;
+    g.steam_app = 3418570;
+    g.dir = fs::join(i.t.path, "games/SPRB");
+    g.exe = i.t.file("games/SPRB/SummerPocketsRB.exe", fake_pe(64));
+    g.hook["overlay_font_size"] = "0.04";
+    g.learn_profile = "sprb";
+    const Plan p = make_plan(i.input(g));
+    CHECK(p.errors.empty());
+    CHECK(p.bits == 64 && p.hook_dir == i.c.hook64);
+    CHECK(p.steam_url == "steam://rungameid/3418570");
+    CHECK(!p.start_game);
+    const auto& a = p.inject.argv;
+    CHECK(a[0] == injector_in(i.c.hook64));
+    CHECK(after(a, "--name") == "SummerPocketsRB.exe");
+    CHECK(has(a, "--wait") && has(a, "--wait-window") && has(a, "--watch") && !has(a, "--launch"));
+    CHECK(!p.inject.stop_children);
+    // The game's own hook settings go to a file the injector hands over.
+    CHECK(after(a, "--config") == p.hook_settings_path);
+    CHECK(p.hook_settings.find("overlay_font_size = 0.04\n") != std::string::npos);
+    CHECK(!p.translator);  // official English
+    CHECK(p.learn && p.learn_profile == "sprb" && p.learn_port == 8765);
+    // First run: make the environment, install the packages, build the dictionary.
+    CHECK(p.learn_setup.size() == 3);
+    CHECK(has(p.learn_run.argv, "--open"));
+}
+
+TEST(plan_local_game_is_started_through_the_hook) {
+    Install i;
+    Game g;
+    g.id = "koikake";
+    g.title = "Koi x Shin Ai Kanojo";
+    g.preset = "koikake";
+    g.dir = fs::join(i.t.path, "games/koikake");
+    g.exe = i.t.file("games/koikake/koikake.exe", fake_pe(32));
+    g.args = "-window \"a b\"";
+    g.translate_profile = "koikake.ini";
+    g.translate["api_key"] = "sk-secret";
+    i.s.model = "gpt-5.4-mini";
+    i.s.learn = false;
+    const Plan p = make_plan(i.input(g));
+    CHECK(p.errors.empty());
+    CHECK(p.bits == 32 && p.hook_dir == i.c.hook32);
+    CHECK(p.steam_url.empty() && !p.start_game);
+    const auto& a = p.inject.argv;
+    CHECK(has(a, "--attach-if-running") && after(a, "--launch") == g.exe);
+    CHECK(a[a.size() - 2] == "-window" && a.back() == "a b");  // the game's arguments last
+    CHECK(!has(a, "--config"));  // nothing set differently
+    CHECK(p.translator);
+    const auto& t = p.translate.argv;
+    CHECK(after(t, "--profile") == fs::join(i.c.profiles, "koikake.ini"));
+    CHECK(after(t, "--cache") == fs::join(fs::join(fs::join(i.t.path, "data"), "cache"), "koikake.jsonl"));
+    CHECK(after(t, "--out") == p.transcript);
+    CHECK(after(t, "--model") == "gpt-5.4-mini");
+    CHECK(after(t, "--api-key") == "sk-secret");
+    CHECK(!has(t, "--port"));
+    CHECK(!p.learn);  // off in Settings
+}
+
+TEST(plan_without_a_profile_uses_the_generic_prompt) {
+    Install i;
+    Game g;
+    g.id = "other";
+    g.title = "Other";
+    g.exe = i.t.file("games/other/Game.exe", fake_pe(32));
+    Plan p = make_plan(i.input(g));
+    CHECK(p.translator);
+    // Explicitly none, whatever vnhook-translate.ini says; a cache of its own.
+    CHECK(has(p.translate.argv, "--profile") && after(p.translate.argv, "--profile").empty());
+    CHECK(after(p.translate.argv, "--cache") == fs::join(fs::join(fs::join(i.t.path, "data"), "cache"), "other.jsonl"));
+    // A source build keeps caches next to the translator.
+    i.t.file("cache/relief.jsonl");
+    p = make_plan(i.input(g));
+    CHECK(after(p.translate.argv, "--cache") == fs::join(fs::join(i.t.path, "cache"), "other.jsonl"));
+    g.translate_profile = "koikake.ini";
+    p = make_plan(i.input(g));
+    CHECK(!has(p.translate.argv, "--cache"));  // cache/<profile title>.jsonl, as before
+    g.translate_profile = "missing.ini";
+    p = make_plan(i.input(g));
+    CHECK(after(p.translate.argv, "--profile").empty() && p.notes.size() == 1);
+}
+
+TEST(plan_reports_what_is_missing) {
+    Install i;
+    Game g;
+    g.id = "x";
+    g.title = "X";
+    g.exe = fs::join(i.t.path, "nowhere/Game.exe");
+    Plan p = make_plan(i.input(g));
+    CHECK(p.errors.size() == 1);  // the program isn't there
+    g.exe = i.t.file("games/x/Game.exe", fake_pe(64));
+    i.c.hook64.clear();
+    p = make_plan(i.input(g));
+    CHECK(p.errors.size() == 1 && p.errors[0].find("64-bit hook") != std::string::npos);
+    g.exe.clear();
+    g.bits = 64;
+    p = make_plan(i.input(g));
+    CHECK(p.errors.size() == 2);  // no program, no 64-bit hook
+}
+
+TEST(plan_under_wine) {
+    Install i;
+    Game g;
+    g.id = "anemoi";
+    g.title = "anemoi";
+    g.preset = "anemoi";
+    g.dir = fs::join(i.t.path, "prefix/drive_c/Games/anemoi");
+    g.exe = i.t.file("prefix/drive_c/Games/anemoi/SiglusEngine.exe", fake_pe(32));
+    g.wineprefix = fs::join(i.t.path, "prefix");
+    g.start = StartMode::Attach;
+    g.hook["frame_limit"] = "60";
+    const Plan p = make_plan(i.input(g, false));
+    CHECK(p.errors.empty());
+    CHECK(p.inject.argv[0] == "wine" && p.inject.argv[1] == injector_in(i.c.hook32));
+    CHECK((std::find(p.inject.env.begin(), p.inject.env.end(),
+                     std::make_pair(std::string("WINEPREFIX"), g.wineprefix)) != p.inject.env.end()));
+    // The injector is a Windows program: it gets Windows paths.
+    const std::string config = after(p.inject.argv, "--config");
+    CHECK(config.compare(0, 3, "Z:\\") == 0 || config.compare(0, 3, "C:\\") == 0);
+    // Attach mode starts the game itself, through Wine.
+    CHECK(p.start_game && p.game.argv[0] == "wine" && p.game.argv[1] == g.exe);
+    CHECK(p.learn && fs::file_name(p.learn_run.argv[0]) == "python" &&
+          fs::file_name(fs::parent(p.learn_run.argv[0])) == "bin");
+}
+
+TEST(plan_steam_game_under_proton_uses_protons_wine) {
+    Install i;
+    Game g;
+    g.id = "senren";
+    g.title = "Senren";
+    g.preset = "senren";
+    g.source = Source::Steam;
+    g.steam_app = 1144400;
+    g.dir = fs::join(i.t.path, "lib/steamapps/common/SenrenBanka");
+    g.exe = i.t.file("lib/steamapps/common/SenrenBanka/SenrenBanka.exe", fake_pe(32));
+    const std::string pfx = fs::join(i.t.path, "lib/steamapps/compatdata/1144400/pfx");
+    fs::make_dirs(pfx);
+    i.s.wine = "/usr/bin/wine";  // the system's: must not touch Proton's prefix
+
+    Plan p = make_plan(i.input(g, false));
+    CHECK(p.errors.size() == 1 && p.errors[0].find("Proton") != std::string::npos);
+
+    // config_info names Proton's files/ folder; its wine runs the injector.
+    const std::string proton = fs::join(i.t.path, "Proton 9.0");
+    const std::string wine = i.t.file("Proton 9.0/files/bin/wine");
+    i.t.file("lib/steamapps/compatdata/1144400/config_info",
+             "9.0-200\n" + fs::join(proton, "files/share/fonts/") + "\n" + fs::join(proton, "files/lib/") + "\n");
+    p = make_plan(i.input(g, false));
+    CHECK(p.errors.empty());
+    CHECK(p.inject.argv[0] == wine);
+    CHECK((std::find(p.inject.env.begin(), p.inject.env.end(), std::make_pair(std::string("WINEPREFIX"), pfx)) !=
+           p.inject.env.end()));
+    CHECK(!p.start_game && !p.steam_url.empty());  // Steam starts it
+
+    g.wine = "/opt/proton-ge/files/bin/wine";  // chosen for the game: used as is
+    p = make_plan(i.input(g, false));
+    CHECK(p.errors.empty() && p.inject.argv[0] == g.wine);
+}

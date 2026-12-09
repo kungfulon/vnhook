@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(vnhook LANGUAGES CXX)
+project(vnhook VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -151,6 +151,118 @@ if(VNHOOK_X86_WIN32)
   target_link_libraries(overlay-preview PRIVATE vnhook_common d3d9 gdi32 user32 winmm)
 endif()
 
+# --- game library (vnhook-launcher): Windows, macOS, Linux --------------------
+# The library's logic (Steam's files, the launch plan, processes) has no
+# dependencies and is always built, for the tests. The window is Dear ImGui:
+# Win32 and Direct3D 11 on Windows, GLFW and OpenGL 3 elsewhere. CMake
+# downloads Dear ImGui, stb_image and GLFW (pinned versions) when configuring;
+# set FETCHCONTENT_SOURCE_DIR_IMGUI / _GLFW to use local copies instead.
+set(VNHOOK_LAUNCHER_SYSTEM src/launcher/system_posix.cpp)
+if(WIN32)
+  set(VNHOOK_LAUNCHER_SYSTEM src/launcher/system_win32.cpp)
+endif()
+add_library(vnhook_launcher_core STATIC
+  src/launcher/components.cpp
+  src/launcher/fs.cpp
+  src/launcher/gameinfo.cpp
+  src/launcher/library.cpp
+  src/launcher/plan.cpp
+  src/launcher/presets.cpp
+  src/launcher/steam.cpp
+  ${VNHOOK_LAUNCHER_SYSTEM})
+target_link_libraries(vnhook_launcher_core PUBLIC vnhook_common)
+if(WIN32)
+  target_link_libraries(vnhook_launcher_core PUBLIC ole32 shell32 uuid advapi32)
+endif()
+
+option(VNHOOK_BUILD_LAUNCHER "Build vnhook-launcher, the game library (downloads Dear ImGui, stb_image and GLFW)" ON)
+set(VNHOOK_LAUNCHER_WINDOW "auto" CACHE STRING "vnhook-launcher's window: auto, win32 (Direct3D 11) or glfw (OpenGL 3)")
+if(VNHOOK_BUILD_LAUNCHER)
+  include(FetchContent)
+  if(POLICY CMP0135)
+    cmake_policy(SET CMP0135 NEW)  # extracted files get the time of extraction
+  endif()
+  FetchContent_Declare(imgui
+    URL https://github.com/ocornut/imgui/archive/refs/tags/v1.93.1.tar.gz
+    URL_HASH SHA256=ab054563b427b32d3096a1bd975813d355aaabecfeb537f13cfda9d1dedfe2af)
+  FetchContent_MakeAvailable(imgui)
+
+  set(VNHOOK_STB_DIR ${CMAKE_BINARY_DIR}/_deps/stb)
+  if(NOT EXISTS ${VNHOOK_STB_DIR}/stb_image.h)
+    file(DOWNLOAD https://raw.githubusercontent.com/nothings/stb/6b5799bae8a1fe3792691ef4b72ae26434c3e799/stb_image.h
+         ${VNHOOK_STB_DIR}/stb_image.h
+         EXPECTED_HASH SHA256=dfc2aadda6295f67f677587773f25e5bf8c8ad427ed0db7c518525c91e72e020
+         STATUS stb_status)
+    list(GET stb_status 0 stb_code)
+    if(NOT stb_code EQUAL 0)
+      message(FATAL_ERROR "Could not download stb_image.h: ${stb_status}")
+    endif()
+  endif()
+
+  set(VNHOOK_WINDOW ${VNHOOK_LAUNCHER_WINDOW})
+  if(VNHOOK_WINDOW STREQUAL "auto")
+    set(VNHOOK_WINDOW glfw)
+    if(WIN32)
+      set(VNHOOK_WINDOW win32)
+    endif()
+  endif()
+
+  set(VNHOOK_IMGUI_SOURCES
+    ${imgui_SOURCE_DIR}/imgui.cpp
+    ${imgui_SOURCE_DIR}/imgui_draw.cpp
+    ${imgui_SOURCE_DIR}/imgui_tables.cpp
+    ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+    ${imgui_SOURCE_DIR}/misc/cpp/imgui_stdlib.cpp)
+  if(VNHOOK_WINDOW STREQUAL "win32")
+    list(APPEND VNHOOK_IMGUI_SOURCES
+      ${imgui_SOURCE_DIR}/backends/imgui_impl_win32.cpp
+      ${imgui_SOURCE_DIR}/backends/imgui_impl_dx11.cpp)
+  else()
+    set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
+    set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(GLFW_INSTALL OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(glfw
+      URL https://github.com/glfw/glfw/releases/download/3.4/glfw-3.4.zip
+      URL_HASH SHA256=b5ec004b2712fd08e8861dc271428f048775200a2df719ccf575143ba749a3e9)
+    FetchContent_MakeAvailable(glfw)
+    find_package(OpenGL REQUIRED)
+    list(APPEND VNHOOK_IMGUI_SOURCES
+      ${imgui_SOURCE_DIR}/backends/imgui_impl_glfw.cpp
+      ${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp)
+  endif()
+  add_library(vnhook_imgui STATIC ${VNHOOK_IMGUI_SOURCES})
+  target_include_directories(vnhook_imgui PUBLIC ${imgui_SOURCE_DIR})
+  if(VNHOOK_WINDOW STREQUAL "win32")
+    target_link_libraries(vnhook_imgui PUBLIC d3d11 d3dcompiler dxgi dwmapi)
+  else()
+    target_link_libraries(vnhook_imgui PUBLIC glfw OpenGL::GL)
+  endif()
+
+  add_executable(vnhook-launcher
+    src/launcher/app.cpp
+    src/launcher/images.cpp
+    src/launcher/session.cpp
+    src/launcher/widgets.cpp)
+  target_compile_definitions(vnhook-launcher PRIVATE
+    VNHOOK_VERSION="${PROJECT_VERSION}"
+    VNHOOK_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
+    VNHOOK_VERSION_MINOR=${PROJECT_VERSION_MINOR}
+    VNHOOK_VERSION_PATCH=${PROJECT_VERSION_PATCH})
+  if(VNHOOK_WINDOW STREQUAL "win32")
+    enable_language(RC)
+    target_sources(vnhook-launcher PRIVATE src/launcher/main_win32.cpp src/launcher/vnhook-launcher.rc)
+    set_target_properties(vnhook-launcher PROPERTIES WIN32_EXECUTABLE ON)
+  else()
+    target_sources(vnhook-launcher PRIVATE src/launcher/main_glfw.cpp)
+    if(WIN32)
+      target_link_libraries(vnhook-launcher PRIVATE user32)
+    endif()
+  endif()
+  target_include_directories(vnhook-launcher PRIVATE ${VNHOOK_STB_DIR})
+  target_link_libraries(vnhook-launcher PRIVATE vnhook_launcher_core vnhook_translate vnhook_imgui)
+endif()
+
 # --- tests -------------------------------------------------------------------
 option(VNHOOK_BUILD_TESTS "Build unit tests" ON)
 if(VNHOOK_BUILD_TESTS)
@@ -166,6 +278,7 @@ if(VNHOOK_BUILD_TESTS)
     tests/test_scn_text.cpp
     tests/test_luca_text.cpp
     tests/test_pal_text.cpp
+    tests/test_launcher.cpp
     src/hook/aokana_text.cpp
     src/hook/frame_limit.cpp
     src/hook/kag_text.cpp
@@ -180,6 +293,38 @@ if(VNHOOK_BUILD_TESTS)
     list(APPEND VNHOOK_TEST_SOURCES tests/test_callhook_x64.cpp ${VNHOOK_HOOK_CORE})
   endif()
   add_executable(vnhook-tests ${VNHOOK_TEST_SOURCES})
-  target_link_libraries(vnhook-tests PRIVATE vnhook_translate)
+  target_link_libraries(vnhook-tests PRIVATE vnhook_translate vnhook_launcher_core)
   add_test(NAME vnhook-tests COMMAND vnhook-tests)
+endif()
+
+# --- install: the layout vnhook-launcher looks for (src/launcher/components.h) --
+# tools/package-windows.ps1 installs the 64-bit tree, then the 32-bit tree's
+# hook component, into one folder.
+if(VNHOOK_X86_WIN32 OR VNHOOK_X64_WIN32)
+  if(VNHOOK_X86_WIN32)
+    set(VNHOOK_HOOK_DEST x86)
+  else()
+    set(VNHOOK_HOOK_DEST x64)
+  endif()
+  install(FILES $<TARGET_FILE:vnhook> config/vnhook.ini DESTINATION ${VNHOOK_HOOK_DEST} COMPONENT hook)
+  install(PROGRAMS $<TARGET_FILE:vnhook-inject> DESTINATION ${VNHOOK_HOOK_DEST} COMPONENT hook)
+endif()
+install(PROGRAMS $<TARGET_FILE:vnhook-translate> $<TARGET_FILE:vnhook-client> DESTINATION . COMPONENT tools)
+install(FILES config/vnhook-translate.ini DESTINATION . COMPONENT tools)
+install(DIRECTORY profiles/ DESTINATION profiles COMPONENT tools)
+if(VNHOOK_BUILD_LAUNCHER)
+  install(PROGRAMS $<TARGET_FILE:vnhook-launcher> DESTINATION . COMPONENT launcher)
+endif()
+# vnlearn's sources; the launcher makes its Python environment and data on first use.
+install(DIRECTORY learn/ DESTINATION learn COMPONENT learn
+  REGEX "/learn/(\\.venv|data|tests)$" EXCLUDE
+  PATTERN "__pycache__" EXCLUDE
+  PATTERN ".pytest_cache" EXCLUDE)
+install(FILES LICENSE DESTINATION . COMPONENT docs)
+install(FILES config/package-readme.txt DESTINATION . RENAME README.txt COMPONENT docs)
+if(VNHOOK_BUILD_LAUNCHER)
+  install(FILES ${imgui_SOURCE_DIR}/LICENSE.txt DESTINATION licenses RENAME dear-imgui.txt COMPONENT docs)
+  if(NOT VNHOOK_WINDOW STREQUAL "win32")
+    install(FILES ${glfw_SOURCE_DIR}/LICENSE.md DESTINATION licenses RENAME glfw.txt COMPONENT docs)
+  endif()
 endif()

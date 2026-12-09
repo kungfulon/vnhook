@@ -1,0 +1,146 @@
+# The game library (vnhook-launcher)
+
+`vnhook-launcher` keeps your visual novels in one window and plays each with
+vnhook: it starts the game (a Steam game through Steam), loads the hook into it,
+and starts the translator and [vnlearn](vnlearn/guide.md) with that game's
+settings. It replaces the command lines of [Getting started](getting-started.md)
+and `tools/play-windows.ps1`, which still work.
+
+It runs on Windows (Win32 and Direct3D 11) and on macOS and Linux (GLFW and
+OpenGL 3), where the hook runs in the game's Wine prefix; see [Wine](wine.md).
+
+## Adding games
+
+* **Find games in Steam** lists the games installed in every Steam library
+  folder, with their Steam artwork. *Only games vnhook was tested on* hides the
+  rest; any other game on a supported engine can be added too.
+* **Add a game on this computer** (or **+** in the sidebar) takes the game's
+  program. The launcher reads whether it is 32- or 64-bit, guesses the engine
+  from the game's files (`Scene.pck`, `*.xp3`, `UnityPlayer.dll`, `Pal.dll`,
+  `SCRIPT.PAK`), and recognizes the [tested games](games.md) by their program.
+  A program inside a Steam library is added as that Steam game.
+
+A recognized game starts with what it needs: an official English means no
+translator; Re:LieF, anemoi and Koi x Shin Ai Kanojo get their translation
+profile; each gets its vnlearn tutor profile.
+
+Right-click a game in the sidebar to play it, open its folder or remove it
+(removing forgets it; nothing is deleted). Double-click plays it.
+
+## Playing
+
+**PLAY** does what each game needs:
+
+| Start | What happens | Default for |
+|---|---|---|
+| The hook starts the program itself | `vnhook-inject --launch`, so the hook is in place before the game's first line (or it attaches if the game is already running) | games added from this computer |
+| Start it, then attach to its window | The game is started (a Steam game through Steam), and the hook is loaded once its window shows: by then Steam's DRM has unpacked it | Steam games |
+
+Koi x Shin Ai Kanojo needs the hook from its first line on Windows set to a
+language other than Japanese: its page warns if it is set to start any other
+way.
+
+When the hook is in, the translator starts (unless the game has an official
+English or you turned it off), then vnlearn. The first time vnlearn starts,
+the launcher makes its Python environment (with [uv](https://docs.astral.sh/uv/)
+when it is installed, otherwise `python -m venv`), installs its packages and
+downloads its dictionaries; this needs Python 3.11 or newer and takes a minute
+or two, once.
+
+**STOP** closes the translator and vnlearn; the game keeps running, so nothing
+unsaved is lost. Closing the game ends the session by itself. Quitting the
+launcher during a session asks first, then does the same as STOP. One game
+plays at a time.
+
+The **Log** tab shows what the launcher, the injector, the translator and
+vnlearn print, and is also written to `logs/session-<game>-<time>.log` in the
+data folder. If something doesn't start, the reason is there.
+
+## A game's settings
+
+Each game has its own settings, saved as you change them. A setting that
+differs from the default is marked with a dot and has a reset button; the
+default is what the installed `vnhook.ini` or `vnhook-translate.ini` says.
+
+* **Game**: title, program and its arguments, how it starts, 32- or 64-bit
+  (normally read from the program), the known game it is, a cover image (Steam
+  games use Steam's), and for Wine its Wine program and prefix.
+* **Overlay**: the [panel](overlay.md) the hook draws (fonts, text size,
+  width, position, opacity, the show/hide key, which language it shows), the
+  frame limiter, KAG macro names for other KiriKiri games, the hook's port.
+  These go to `sessions/<game>.ini` in the data folder; the injector hands that
+  file to the hook (`--config`), which reads it over its `vnhook.ini`. They
+  apply the next time the game starts.
+* **Translation**: whether the translator runs, the game's [profile](translation.md)
+  (glossary and prompt), and the server, model, key, reasoning effort, context
+  and sampling for this game alone. Transcripts of each session go to `logs/`.
+* **vnlearn**: whether vnlearn starts, and the tutor profile it selects.
+
+**Settings** (the gear) holds what all games share: where the hook, translator,
+profiles and vnlearn are (found by themselves; see below), the default
+translation server, model and key, vnlearn's port and whether it opens its
+page, the Python to use, and on macOS and Linux the Wine program and prefix.
+*Check the server* lists the models the server offers.
+
+## Where things are
+
+The launcher finds its parts next to itself:
+
+```
+vnhook-launcher(.exe)  vnhook-translate(.exe)  vnhook-translate.ini
+x86/   vnhook.dll  vnhook-inject.exe  vnhook.ini     the hook for 32-bit games
+x64/   vnhook.dll  vnhook-inject.exe  vnhook.ini     the hook for 64-bit games
+profiles/   learn/
+```
+
+Run from a source build, it uses `build\bin\<config>` (32-bit) and
+`build64\bin\<config>` (64-bit) of the checkout, its `profiles/` and `learn/`
+(with `learn/.venv` and `learn/data` when vnlearn was set up there). Each part
+can be pointed elsewhere in Settings.
+
+Your library and everything the launcher writes are in the data folder:
+
+| | |
+|---|---|
+| Windows | `%LOCALAPPDATA%\vnhook` |
+| macOS | `~/Library/Application Support/vnhook` |
+| Linux | `$XDG_DATA_HOME/vnhook` (`~/.local/share/vnhook`) |
+
+```
+library.json     your games and settings
+sessions/        each game's hook settings
+logs/            session logs and translation transcripts
+cache/           translation caches, one per game profile (a source build keeps them next to vnhook-translate)
+vnlearn/venv     vnlearn's Python environment
+vnlearn/data     vnlearn's dictionaries, history and settings
+```
+
+Command line: `--data DIR` uses another data folder, `--play ID` starts the
+game with that id (`library.json`) as the launcher opens.
+
+## Building
+
+The launcher is built with the rest (`VNHOOK_BUILD_LAUNCHER`, on by default).
+Configuring downloads [Dear ImGui](https://github.com/ocornut/imgui) 1.93.1,
+[stb_image](https://github.com/nothings/stb) and, on macOS and Linux,
+[GLFW](https://www.glfw.org/) 3.4, each checked against a SHA-256. To build
+offline, point `FETCHCONTENT_SOURCE_DIR_IMGUI` (and `_GLFW`) at local copies,
+or turn the launcher off with `-DVNHOOK_BUILD_LAUNCHER=OFF`.
+`-DVNHOOK_LAUNCHER_WINDOW=glfw` builds the GLFW window on Windows too.
+
+On Linux, GLFW needs the X11 or Wayland development packages (Debian/Ubuntu:
+`libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
+libwayland-dev libxkbcommon-dev`) and OpenGL (`libgl-dev`).
+
+### A package to hand out (Windows)
+
+```
+powershell -ExecutionPolicy Bypass -File tools\package-windows.ps1
+```
+
+builds both trees (configuring `build` and `build64` if needed) and installs
+them into `dist\vnhook-<version>-windows` and a `.zip` of it: the 64-bit
+launcher and translator, the hook for both bitnesses in `x86\` and `x64\`, the
+profiles, vnlearn's sources, a `README.txt` and the licenses. Nothing else is
+needed on the player's computer but Python, for vnlearn. `cmake --install` does
+the same by hand (the 32-bit tree with `--component hook`).

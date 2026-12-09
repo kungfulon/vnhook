@@ -12,6 +12,11 @@ SiglusEngine.exe ── vnhook.dll ──TCP 127.0.0.1:47100──  vnhook-trans
 [Supported games](games.md) lists the games vnhook was tested on, their engine
 versions, and what other games may work.
 
+The easy way to play is the [game library](launcher.md), `vnhook-launcher`:
+build both trees below (or run `tools\package-windows.ps1`), start
+`build64\bin\Release\vnhook-launcher.exe`, add your games and press PLAY. The
+rest of this page is what it does for you, by hand.
+
 ## Build (Windows)
 
 ```
@@ -32,7 +37,16 @@ cmake --build build64 --config Release
 ```
 
 Its `build64\bin\Release` has the same programs. Each `vnhook-inject` loads
-its own `vnhook.dll`, and says so when the game has the other bitness.
+its own `vnhook.dll`, and says so when the game has the other bitness (exit
+code 3).
+
+`vnhook-inject --help` lists its options. Besides choosing the process
+(`--name`, `--pid`, `--launch`), `--wait` keeps looking until the game
+appears, `--wait-window` waits until it shows a window (a Steam game's DRM has
+unpacked it by then), `--attach-if-running` makes `--launch` attach to a game
+that is already running, `--watch` stays until the game exits, and
+`--config FILE` gives the hook settings to read over its `vnhook.ini` for this
+run only.
 
 ## Run
 
@@ -81,6 +95,7 @@ running. Options: `-Game anemoi`, `-Game koikake` (with `-Exe PATH` unless it is
 | Target | Platform | Purpose |
 |---|---|---|
 | `vnhook.dll` | Win32 x86 (Windows or Wine; Aokana and Yuzusoft's games tested on Windows only), and x64 for Summer Pockets REFLECTION BLUE (tested on Windows only) | Hooks text, serves the feed, draws the in-game overlay |
+| `vnhook-launcher` | Windows, Linux, macOS | The [game library](launcher.md): adds Steam and other games, plays them with the hook, translator and vnlearn |
 | `vnhook-inject.exe` | Win32 x86 (Windows or Wine), and x64 in the 64-bit build | Loads the DLL into a running or newly launched game |
 | `vnhook-translate` | Windows, Linux, macOS | Translates the feed with an OpenAI-compatible LLM |
 | `vnhook-client` | Windows, Linux, macOS | Prints the raw feed (optionally to a file / clipboard) |

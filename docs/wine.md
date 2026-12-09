@@ -12,5 +12,14 @@
   `cmake -B build-win32 -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-i686.cmake`.
   The 64-bit hook for Summer Pockets REFLECTION BLUE was not tried under Wine,
   nor was Koi x Shin Ai Kanojo.
+* `vnhook-launcher`, the [game library](launcher.md), builds natively too and
+  runs the injector and the game through Wine: set the Wine program and prefix
+  in Settings, or per game on its Game tab. Put the cross-compiled hook in an
+  `x86/` folder next to it, or keep it in the checkout's `build-win32`, where
+  it finds it. A Steam game that runs with Proton uses its own prefix
+  (`steamapps/compatdata/<appid>/pfx`) and the wine of that Proton, read from
+  the prefix's `config_info` (the Wine program in Settings would update the
+  prefix to its own version). A Wine program set on the game's Game tab is
+  used as is. The launcher was not yet tried on Linux or macOS.
 * Install a font Wine can use for `overlay_font`, or set it to one you have
   (e.g. `DejaVu Sans`). GDI substitutes a fallback otherwise.
