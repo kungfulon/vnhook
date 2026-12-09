@@ -183,6 +183,11 @@ Json settings_json(const Settings& s) {
     o.set("api_key", str(s.api_key));
     o.set("reasoning_effort", str(s.reasoning_effort));
     o.set("translate_config", str(s.translate_config));
+    o.set("engine", str(s.engine));
+    o.set("libretranslate_url", str(s.libre_url));
+    o.set("libretranslate_key", str(s.libre_key));
+    o.set("libretranslate_port", num(s.libre_port));
+    o.set("libretranslate_requested", Json::make_bool(s.libre_requested));
     o.set("learn", Json::make_bool(s.learn));
     o.set("learn_requested", Json::make_bool(s.learn_requested));
     o.set("learn_port", num(s.learn_port));
@@ -207,6 +212,12 @@ Settings settings_from(const Json& o) {
     s.api_key = o.get_string("api_key");
     s.reasoning_effort = o.get_string("reasoning_effort");
     s.translate_config = o.get_string("translate_config");
+    s.engine = o.get_string("engine", "llm") == "libretranslate" ? "libretranslate" : "llm";
+    s.libre_url = o.get_string("libretranslate_url");
+    s.libre_key = o.get_string("libretranslate_key");
+    s.libre_port = static_cast<int>(o.get_number("libretranslate_port", 8766));
+    if (s.libre_port <= 0 || s.libre_port > 65535) s.libre_port = 8766;
+    s.libre_requested = o.get_bool("libretranslate_requested", false);
     s.learn = o.get_bool("learn", true);
     s.learn_requested = o.get_bool("learn_requested", false);
     s.learn_port = static_cast<int>(o.get_number("learn_port", 8765));

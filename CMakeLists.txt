@@ -50,6 +50,7 @@ target_link_libraries(vnhook-client PRIVATE vnhook_common)
 add_library(vnhook_translate STATIC
   src/common/http.cpp
   src/translate/cache.cpp
+  src/translate/libre.cpp
   src/translate/llm.cpp
   src/translate/postprocess.cpp
   src/translate/profile.cpp)
@@ -242,7 +243,7 @@ if(VNHOOK_BUILD_LAUNCHER)
   add_executable(vnhook-launcher
     src/launcher/app.cpp
     src/launcher/images.cpp
-    src/launcher/learn_install.cpp
+    src/launcher/py_install.cpp
     src/launcher/session.cpp
     src/launcher/widgets.cpp)
   target_compile_definitions(vnhook-launcher PRIVATE

@@ -16,6 +16,11 @@ Translation
   Games without an official English are translated by an LLM through an
   OpenAI-compatible API: set its server, model and key in Settings, or in
   vnhook-translate.ini next to the launcher.
+  Without one, LibreTranslate translates on this computer, for free and without
+  a GPU, though less well: "Install LibreTranslate..." in Settings or on the
+  welcome page. Like vnlearn below, it needs Python 3.11 or newer (or uv), and
+  about 620 MB. Once it is installed, PLAY starts it with each game; Settings >
+  Translation > Engine switches between the two.
 
 vnlearn (optional)
   vnlearn follows the game in your browser with furigana, a dictionary and an
@@ -27,7 +32,7 @@ vnlearn (optional)
   it is installed, games play without it.
 
 Where things are
-  Your library, logs, translation caches and vnlearn's data:
+  Your library, logs, translation caches, LibreTranslate and vnlearn's data:
     Windows  %LOCALAPPDATA%\vnhook
     macOS    ~/Library/Application Support/vnhook
     Linux    ~/.local/share/vnhook

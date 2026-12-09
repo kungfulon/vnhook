@@ -1,7 +1,8 @@
-// Installing vnlearn, which is optional: the user starts it (Settings, a game's
-// vnlearn tab). It looks for a Python 3.11+ (or uv), then makes vnlearn's
-// environment, installs its packages and downloads its dictionaries, in the
-// background, with what it prints in a log.
+// Installing an optional part (vnlearn, LibreTranslate), which only the user
+// starts (Settings, a game's tab, the welcome page). It looks for a Python
+// 3.11+ (or uv), then makes the part's environment, installs its packages and
+// downloads its data (dictionaries, models), in the background, with what it
+// prints in a log.
 #pragma once
 
 #include <atomic>
@@ -18,7 +19,7 @@
 
 namespace vnhook::launcher {
 
-// What could make vnlearn's environment.
+// What could make the environment.
 struct PythonCheck {
     bool needed = true;               // false: the environment is already there
     std::string uv;                   // uv: it uses a Python 3.11+ or downloads one
@@ -28,12 +29,14 @@ struct PythonCheck {
     bool ok() const { return !needed || !uv.empty() || !python.empty(); }
 };
 
-class LearnInstall {
+class PyInstall {
 public:
     enum class State { Checking, NeedPython, Ready, Installing, Done, Failed, Cancelled };
 
-    LearnInstall(const Settings& settings, const Components& components, const std::string& data_dir);
-    ~LearnInstall();  // cancels what runs
+    PyInstall(Extra extra, const Settings& settings, const Components& components, const std::string& data_dir);
+    ~PyInstall();  // cancels what runs
+
+    Extra extra() const { return extra_; }
 
     // Looks for uv and Python again (after the user installed one).
     void check(const Settings& settings);
@@ -58,10 +61,11 @@ private:
     void join();
     void run_check();
     void run_install();
-    bool run_step(const LearnStep& st);
+    bool run_step(const PyStep& st);
     void set_status(const std::string& s);
     PlanInput input() const;
 
+    Extra extra_;
     Settings settings_;
     Components components_;
     std::string data_dir_, log_path_;

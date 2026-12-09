@@ -16,6 +16,7 @@ const char* log_source_name(LogSource s) {
     case LogSource::Hook: return "hook";
     case LogSource::Translator: return "translator";
     case LogSource::Learn: return "vnlearn";
+    case LogSource::Libre: return "LibreTranslate";
     default: return "launcher";
     }
 }
@@ -222,6 +223,26 @@ void Session::start_learn() {
     tell_learn();
 }
 
+void Session::start_libre() {
+    const std::string url = "http://127.0.0.1:" + std::to_string(plan_.libre_port);
+    if (port_open(plan_.libre_port)) {
+        // Another session's, or one started by hand: the translator checks it translates Japanese.
+        log("LibreTranslate is already running at " + url);
+        return;
+    }
+    log("> " + sys::describe(plan_.libre_run));
+    libre_ = std::make_unique<sys::Process>();
+    std::string err;
+    auto out = log_;
+    if (!libre_->start(plan_.libre_run, [out](const std::string& l) { out->add(LogSource::Libre, l); }, err)) {
+        log("LibreTranslate: " + err, true);
+        libre_.reset();
+        return;
+    }
+    // It takes a few seconds to load its models; the translator waits for it.
+    libre_on_ = true;
+}
+
 void Session::run() {
     log("Starting " + game_.title + " with the " + std::to_string(plan_.bits) + "-bit hook from " + plan_.hook_dir);
     for (const auto& n : plan_.notes) log(n);
@@ -324,6 +345,7 @@ void Session::run() {
     state_ = State::Running;
     set_status("Playing");
 
+    if (plan_.libre) start_libre();
     if (plan_.translator) {
         log("> " + redact(sys::describe(plan_.translate)));
         translate_ = std::make_unique<sys::Process>();
@@ -349,6 +371,10 @@ void Session::run() {
             translator_on_ = false;
             log("the translator stopped (exit code " + std::to_string(translate_->exit_code()) + ")", true);
         }
+        if (libre_ && libre_on_ && !libre_->running()) {
+            libre_on_ = false;
+            log("LibreTranslate stopped (exit code " + std::to_string(libre_->exit_code()) + ")", true);
+        }
         if (learn_ && learn_on_ && !learn_->running()) {
             learn_on_ = false;
             log("vnlearn stopped (exit code " + std::to_string(learn_->exit_code()) + ")", true);
@@ -357,11 +383,15 @@ void Session::run() {
     }
 
     if (translate_) translate_->stop();
+    if (libre_) libre_->stop();
     if (learn_) learn_->stop();
     if (!game_closed) inject_->stop();
     translator_on_ = false;
     learn_on_ = false;
-    log(game_closed ? "The game closed" : "Stopped: the translator and vnlearn are closed, the game keeps running");
+    libre_on_ = false;
+    log(game_closed ? "The game closed"
+                    : std::string("Stopped: the translator") + (plan_.libre ? ", LibreTranslate" : "") +
+                          " and vnlearn are closed, the game keeps running");
     set_status(game_closed ? "The game closed" : "Stopped");
     ended_at_ = sys::unix_time();
     state_ = State::Ended;

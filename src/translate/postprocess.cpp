@@ -217,6 +217,164 @@ std::string finalize_translation(const std::string& ja, const std::string& raw, 
     return match_source_quotes(ja, s);
 }
 
+namespace {
+
+struct Wrap {
+    const char* open_ja;
+    const char* close_ja;
+    const char* open_en;
+    const char* close_en;
+};
+
+// The brackets spanning the whole line, if any.
+const Wrap* line_wrap(const std::string& src) {
+    static const Wrap wraps[] = {
+        {"\xE3\x80\x8C", "\xE3\x80\x8D", "\"", "\""},  // 「」
+        {"\xE3\x80\x8E", "\xE3\x80\x8F", "\"", "\""},  // 『』
+        {"\xEF\xBC\x88", "\xEF\xBC\x89", "(", ")"},    // （）
+    };
+    for (const Wrap& w : wraps) {
+        const size_t ol = std::strlen(w.open_ja), cl = std::strlen(w.close_ja);
+        if (src.size() <= ol + cl || !starts_with(src, w.open_ja) || !ends_with(src, w.close_ja)) continue;
+        // One span: 「A」「B」 is two quotes, not one.
+        const std::string inner = src.substr(ol, src.size() - ol - cl);
+        if (inner.find(w.open_ja) == std::string::npos && inner.find(w.close_ja) == std::string::npos) return &w;
+    }
+    return nullptr;
+}
+
+bool is_ascii_word(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0; }
+
+const char* const kEllipses[] = {"\xE2\x80\xA6", "\xE2\x80\xA5"};  // … ‥
+const char* const kMarks[] = {"\xEF\xBC\x81", "\xEF\xBC\x9F", "!", "?"};  // ！ ？ ! ?
+
+bool strip_prefix(std::string& s, const char* const* list, size_t n) {
+    for (size_t i = 0; i < n; ++i) {
+        if (starts_with(s, list[i])) {
+            s.erase(0, std::strlen(list[i]));
+            return true;
+        }
+    }
+    return false;
+}
+
+bool strip_suffix(std::string& s, const char* const* list, size_t n) {
+    for (size_t i = 0; i < n; ++i) {
+        if (ends_with(s, list[i])) {
+            s.erase(s.size() - std::strlen(list[i]));
+            return true;
+        }
+    }
+    return false;
+}
+
+// The line without its enclosing brackets.
+std::string unwrapped(const std::string& ja) {
+    const std::string src = trim_ja(ja);
+    const Wrap* w = line_wrap(src);
+    if (!w) return src;
+    const size_t ol = std::strlen(w->open_ja), cl = std::strlen(w->close_ja);
+    return trim_ja(src.substr(ol, src.size() - ol - cl));
+}
+
+// How the line ends: "...", "!", "?", "!?", "...!" or ".", or "".
+std::string line_ending(std::string inner) {
+    std::string marks;
+    for (std::string m = inner; strip_suffix(m, kMarks, 4);) {
+        const std::string tail = inner.substr(m.size());
+        marks = (tail[0] == '!' || starts_with(tail, "\xEF\xBC\x81") ? "!" : "?") + marks;
+        inner = m;
+    }
+    if (marks.size() > 2) marks = marks.substr(0, 2);
+    bool dots = false;
+    while (strip_suffix(inner, kEllipses, 2)) dots = true;
+    if (!dots && marks.empty() && ends_with(inner, "\xE3\x80\x82")) return ".";  // 。
+    return (dots ? "..." : "") + marks;
+}
+
+} // namespace
+
+std::string machine_translation_input(const std::string& ja) {
+    // Ellipses at either end confuse the engine ("待って……！" comes back as
+    // "I'm looking forward to it"); finalize_machine_translation puts them back.
+    // Those inside the line stay: without them it does worse.
+    std::string s = unwrapped(ja);
+    std::string marks;
+    for (std::string m = s; strip_suffix(m, kMarks, 4); s = m) marks = s.substr(m.size()) + marks;
+    while (strip_suffix(s, kEllipses, 2)) {}
+    while (strip_prefix(s, kEllipses, 2)) {}
+    s = trim_ja(s);
+    return s.empty() ? unwrapped(ja) : s + marks;
+}
+
+std::string finalize_machine_translation(const std::string& ja, const std::string& mt) {
+    // Japanese punctuation the engine copied.
+    std::string s;
+    for (char32_t c : decode(trim(mt))) {
+        switch (c) {
+        case U'。': s += "."; break;
+        case U'、': s += ", "; break;
+        case U'！': s += "!"; break;
+        case U'？': s += "?"; break;
+        case U'：': s += ": "; break;
+        case U'；': s += "; "; break;
+        case U'「': case U'」': case U'『': case U'』': s += "\""; break;
+        case U'（': s += "("; break;
+        case U'）': s += ")"; break;
+        case U'～': case U'〜': s += "~"; break;
+        case U'…': case U'‥': s += "..."; break;
+        case U'　': s += " "; break;
+        case U'’': s += "'"; break;  // ’
+        default: append_utf8(s, c); break;
+        }
+    }
+    // "......" (from ……) -> "...", "  " -> " ", no space before , . ! ?
+    std::string t;
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (s.compare(i, 4, "....") == 0) {
+            size_t j = i;
+            while (j < s.size() && s[j] == '.') ++j;
+            t += "...";
+            i = j - 1;
+            continue;
+        }
+        if (s[i] == ' ' && (t.empty() || t.back() == ' ')) continue;
+        if ((s[i] == ',' || s[i] == '.' || s[i] == '!' || s[i] == '?') && !t.empty() && t.back() == ' ') t.pop_back();
+        t += s[i];
+    }
+    s = trim(t);
+    // "Miyu...Where" -> "Miyu... Where"
+    for (size_t p = s.find("..."); p != std::string::npos; p = s.find("...", p + 3)) {
+        if (p > 0 && is_ascii_word(s[p - 1]) && p + 3 < s.size() && is_ascii_word(s[p + 3])) s.insert(p + 3, " ");
+    }
+
+    const Wrap* w = line_wrap(trim_ja(ja));
+    const std::string inner = unwrapped(ja);
+    // Quotes the engine put around the whole line itself.
+    if (s.size() >= 2 && s.front() == '"' && s.back() == '"' && s.find('"', 1) == s.size() - 1)
+        s = trim(s.substr(1, s.size() - 2));
+    // Dots left alone ("....." for どうしよう……) say nothing.
+    if (s.find_first_not_of(". ") == std::string::npos) s.clear();
+    if (s.empty()) return s;
+
+    // The end of the line: the engine drops ? and ! and the ellipses that
+    // machine_translation_input took off, or ends with "." instead.
+    const std::string end = line_ending(inner);
+    if (!end.empty()) {
+        std::string body = s;
+        while (!body.empty() && (body.back() == '.' || body.back() == '!' || body.back() == '?')) body.pop_back();
+        const std::string had = s.substr(body.size());
+        // Keep the engine's own ending when it says as much; else the source's.
+        if (!body.empty() && (had.empty() || had == "." || (end.find("...") == 0 && had.find("...") != 0))) s = body + end;
+    }
+    // "……はい" -> "...Yes"
+    std::string lead = inner;
+    if (strip_prefix(lead, kEllipses, 2) && s.compare(0, 1, ".") != 0) s = "..." + s;
+    const size_t first = s.find_first_not_of(".");
+    if (first != std::string::npos && s[first] >= 'a' && s[first] <= 'z') s[first] = static_cast<char>(s[first] - 32);
+    return w ? w->open_en + s + w->close_en : s;
+}
+
 bool translate_without_words(const std::string& ja, std::string& en) {
     const std::u32string cps = decode(ja);
     for (char32_t c : cps) {

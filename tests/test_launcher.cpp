@@ -214,6 +214,11 @@ TEST(library_roundtrip) {
     lib.settings.learn = false;
     lib.settings.learn_requested = true;
     lib.settings.learn_port = 9000;
+    lib.settings.engine = "libretranslate";
+    lib.settings.libre_url = "http://192.168.1.20:5000";
+    lib.settings.libre_key = "secret";
+    lib.settings.libre_port = 9001;
+    lib.settings.libre_requested = true;
     Game g;
     g.id = "aokana";
     g.title = "Aokana";
@@ -242,6 +247,8 @@ TEST(library_roundtrip) {
     CHECK(library_from_json(library_to_json(lib), back, err));
     CHECK(back.settings.model == "gpt-5.4-mini" && !back.settings.learn && back.settings.learn_port == 9000);
     CHECK(back.settings.learn_requested);
+    CHECK(back.settings.engine == "libretranslate" && back.settings.libre_url == "http://192.168.1.20:5000");
+    CHECK(back.settings.libre_key == "secret" && back.settings.libre_port == 9001 && back.settings.libre_requested);
     CHECK(back.games.size() == 2);
     if (back.games.size() == 2) {
         const Game& a = back.games[0];
@@ -266,6 +273,7 @@ TEST(split_args_redact_and_wine_paths) {
     CHECK(split_args("   ").empty());
     CHECK(redact("vnhook-translate --api-key sk-123 --model m") == "vnhook-translate --api-key **** --model m");
     CHECK(redact("x --api-key \"a b\" y") == "x --api-key **** y");
+    CHECK(redact("t --libretranslate-key k1 --api-key k2 --x") == "t --libretranslate-key **** --api-key **** --x");
     CHECK(to_wine_path("/home/me/.wine/drive_c/Games/anemoi/SiglusEngine.exe", "/home/me/.wine") ==
           "C:\\Games\\anemoi\\SiglusEngine.exe");
     CHECK(to_wine_path("/Users/me/vn/koikake.exe", "/home/me/.wine") == "Z:\\Users\\me\\vn\\koikake.exe");
@@ -307,6 +315,14 @@ struct Install {
         c = locate_components(s, t.path);
         // On macOS and Linux the translator has no .exe suffix.
         c.translator = fs::join(t.path, "vnhook-translate.exe");
+    }
+    // LibreTranslate installed in the data folder, as the launcher installs it.
+    void install_libre(bool windows) {
+        const std::string own = "data/libretranslate/";
+        t.file(own + "venv/" + (windows ? "Scripts/python.exe" : "bin/python"));
+        t.file(own + "venv/.vnhook-packages");
+        t.file(own + "share/argos-translate/packages/ja_en/metadata.json");
+        t.file(own + "share/argos-translate/minisbd/ja.onnx");
     }
     // vnlearn installed in the data folder, as the launcher installs it.
     void install_learn(bool windows) {
@@ -524,12 +540,12 @@ TEST(learn_setup_lists_what_installing_vnlearn_takes) {
     Game g;
     PlanInput in = i.input(g);
     in.uv.clear();
-    LearnSetup ls = learn_setup(in);
+    PySetup ls = learn_setup(in);
     CHECK(ls.found && !ls.dev && !ls.installed);
     CHECK(ls.venv == fs::join(fs::join(fs::join(i.t.path, "data"), "vnlearn"), "venv"));
     // Nothing to make the environment with: the step is missing, and it says so.
     CHECK(ls.needs_python && ls.steps.size() == 2);
-    CHECK(ls.steps[0].kind == LearnStep::Packages && ls.steps[1].kind == LearnStep::Dictionaries);
+    CHECK(ls.steps[0].kind == PyStep::Packages && ls.steps[1].kind == PyStep::Data);
 
     in.python = {"py", "-3"};
     ls = learn_setup(in);
@@ -550,7 +566,7 @@ TEST(learn_setup_lists_what_installing_vnlearn_takes) {
     i.t.file("data/vnlearn/venv/Scripts/python.exe");
     i.t.file("data/vnlearn/venv/.vnhook-packages");
     ls = learn_setup(in);
-    CHECK(!ls.installed && ls.steps.size() == 1 && ls.steps[0].kind == LearnStep::Dictionaries);
+    CHECK(!ls.installed && ls.steps.size() == 1 && ls.steps[0].kind == PyStep::Data);
     i.t.file("data/vnlearn/data/jmdict.db");
     ls = learn_setup(in);
     CHECK(ls.installed && ls.steps.empty());
@@ -561,7 +577,7 @@ TEST(learn_setup_lists_what_installing_vnlearn_takes) {
     PlanInput din = dev.input(g);
     ls = learn_setup(din);
     CHECK(ls.dev && !ls.needs_python && ls.marker.empty());
-    CHECK(ls.steps.size() == 1 && ls.steps[0].kind == LearnStep::Dictionaries);
+    CHECK(ls.steps.size() == 1 && ls.steps[0].kind == PyStep::Data);
     CHECK(std::none_of(ls.env.begin(), ls.env.end(), [](const auto& kv) { return kv.first == "VNLEARN_DATA"; }));
 }
 
@@ -583,4 +599,81 @@ TEST(python_versions_and_candidates) {
     s.python = "\"C:\\Program Files\\Python313\\python.exe\"";
     const auto chosen = python_candidates(s, true);
     CHECK(chosen.size() == 1 && chosen[0].size() == 1 && chosen[0][0] == "C:\\Program Files\\Python313\\python.exe");
+}
+
+TEST(libre_setup_lists_what_installing_libretranslate_takes) {
+    Install i;
+    Game g;
+    PlanInput in = i.input(g);
+    PySetup ls = libre_setup(in);
+    const std::string own = fs::join(fs::join(i.t.path, "data"), "libretranslate");
+    CHECK(ls.found && !ls.installed && ls.venv == fs::join(own, "venv"));
+    CHECK(ls.steps.size() == 3);
+    if (ls.steps.size() != 3) return;
+    CHECK(ls.steps[0].kind == PyStep::MakeEnvironment && ls.steps[0].cmd.argv[0] == "uv");
+    CHECK(ls.steps[1].kind == PyStep::Packages && ls.steps[1].cmd.argv.back() == kLibrePackage);
+    CHECK(ls.steps[2].kind == PyStep::Data && ls.steps[2].cmd.argv[0] == ls.python);
+    // Its models and caches stay in its folder.
+    auto env = [&](const char* k) {
+        for (const auto& kv : ls.env)
+            if (kv.first == k) return kv.second;
+        return std::string();
+    };
+    CHECK(env("XDG_DATA_HOME") == fs::join(own, "share") && env("XDG_CACHE_HOME") == fs::join(own, "cache"));
+    CHECK(ls.steps[2].cmd.env == ls.env);
+    CHECK(extra_setup(Extra::Libre, in).steps.size() == 3 && std::string(extra_name(Extra::Libre)) == "LibreTranslate");
+
+    i.install_libre(true);
+    ls = libre_setup(in);
+    CHECK(ls.installed && ls.steps.empty());
+}
+
+TEST(plan_translates_with_libretranslate) {
+    Install i;
+    Game g;
+    g.id = "koikake";
+    g.title = "Koi x Shin Ai Kanojo";
+    g.exe = i.t.file("games/koikake/koikake.exe", fake_pe(32));
+    g.translate_profile = "koikake.ini";
+    i.s.model = "gpt-5.4-mini";
+    i.s.api_key = "sk-1";
+    CHECK(effective_engine(g, i.s) == "llm");
+    Plan p = make_plan(i.input(g));
+    CHECK(p.translator && !p.libre && p.translate_engine == "llm" && !has(p.translate.argv, "--engine"));
+
+    // Chosen and not installed: no translation, and a note why.
+    i.s.engine = "libretranslate";
+    p = make_plan(i.input(g));
+    CHECK(!p.translator && !p.libre && p.errors.empty());
+    CHECK(std::any_of(p.notes.begin(), p.notes.end(),
+                      [](const std::string& n) { return n.find("LibreTranslate isn't installed") != std::string::npos; }));
+
+    // Installed: started with the game, on its port; no model settings.
+    i.install_libre(true);
+    i.s.libre_port = 8800;
+    p = make_plan(i.input(g));
+    CHECK(p.translator && p.libre && p.libre_port == 8800 && p.translate_engine == "libretranslate");
+    CHECK(after(p.translate.argv, "--engine") == "libretranslate");
+    CHECK(after(p.translate.argv, "--libretranslate") == "http://127.0.0.1:8800");
+    CHECK(!has(p.translate.argv, "--model") && !has(p.translate.argv, "--api-key"));
+    CHECK(after(p.libre_run.argv, "--port") == "8800" && after(p.libre_run.argv, "--load-only") == "ja,en");
+    CHECK(p.libre_run.argv[0] == libre_setup(i.input(g)).python);
+    // Its own cache, apart from the model's translations.
+    CHECK(after(p.translate.argv, "--cache") ==
+          fs::join(fs::join(fs::join(i.t.path, "data"), "cache"), "koikake.libretranslate.jsonl"));
+
+    // A server of the user's: nothing to start, its key passed on.
+    i.s.libre_url = "http://192.168.1.20:5000";
+    i.s.libre_key = "lt-key";
+    p = make_plan(i.input(g));
+    CHECK(p.translator && !p.libre && after(p.translate.argv, "--libretranslate") == "http://192.168.1.20:5000");
+    CHECK(after(p.translate.argv, "--libretranslate-key") == "lt-key");
+
+    // A game can choose otherwise.
+    g.translate["engine"] = "llm";
+    CHECK(effective_engine(g, i.s) == "llm");
+    p = make_plan(i.input(g));
+    CHECK(p.translator && !p.libre && !has(p.translate.argv, "--engine") && after(p.translate.argv, "--model") == "gpt-5.4-mini");
+    g.translate["engine"] = "nonsense";
+    CHECK(effective_engine(g, i.s) == "libretranslate");
 }

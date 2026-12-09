@@ -14,6 +14,14 @@ bool translator_enabled(const Game& g) {
     return !(p && p->official_english);
 }
 
+std::string effective_engine(const Game& g, const Settings& s) {
+    auto it = g.translate.find("engine");
+    if (it != g.translate.end() && (it->second == "llm" || it->second == "libretranslate")) return it->second;
+    return s.engine == "libretranslate" ? s.engine : std::string("llm");
+}
+
+const char* extra_name(Extra e) { return e == Extra::Learn ? "vnlearn" : "LibreTranslate"; }
+
 bool learn_enabled(const Game& g, const Settings& s) {
     if (g.learn != Toggle::Auto) return g.learn == Toggle::On;
     return s.learn;
@@ -72,18 +80,21 @@ std::string to_wine_path(const std::string& unix_path, const std::string& prefix
 }
 
 std::string redact(const std::string& command_line) {
-    const std::string flag = "--api-key ";
-    size_t at = command_line.find(flag);
-    if (at == std::string::npos) return command_line;
-    size_t start = at + flag.size();
-    size_t end = start;
-    if (end < command_line.size() && command_line[end] == '"') {
-        end = command_line.find('"', end + 1);
-        end = end == std::string::npos ? command_line.size() : end + 1;
-    } else {
-        while (end < command_line.size() && command_line[end] != ' ') ++end;
+    std::string out = command_line;
+    for (const std::string flag : {"--api-key ", "--libretranslate-key "}) {
+        size_t at = out.find(flag);
+        if (at == std::string::npos) continue;
+        size_t start = at + flag.size();
+        size_t end = start;
+        if (end < out.size() && out[end] == '"') {
+            end = out.find('"', end + 1);
+            end = end == std::string::npos ? out.size() : end + 1;
+        } else {
+            while (end < out.size() && out[end] != ' ') ++end;
+        }
+        out = out.substr(0, start) + "****" + out.substr(end);
     }
-    return command_line.substr(0, start) + "****" + command_line.substr(end);
+    return out;
 }
 
 namespace {
@@ -183,7 +194,33 @@ void plan_translator(const PlanInput& in, Plan& plan) {
         plan.notes.push_back("no translator: vnhook-translate wasn't found (set it in Settings)");
         return;
     }
+    // LibreTranslate: a server named in Settings, or the one vnhook installs,
+    // started with the game. Installing it is the user's choice, never a side
+    // effect of playing.
+    const std::string engine = effective_engine(g, s);
+    const bool libre = engine == "libretranslate";
+    std::string libre_url = s.libre_url;
+    if (libre && libre_url.empty()) {
+        const PySetup ls = libre_setup(in);
+        if (!ls.installed) {
+            plan.notes.push_back("no translation: LibreTranslate isn't installed (Settings > Translation > "
+                                 "Install LibreTranslate)");
+            return;
+        }
+        plan.libre = true;
+        plan.libre_port = s.libre_port;
+        // Argos Translate logs every line it translates (eight log lines per
+        // line) unless its logger is turned down after it set it up.
+        plan.libre_run.argv = {ls.python, "-W", "ignore", "-c",
+                               "import sys, logging, argostranslate.utils as u; u.logger.setLevel(logging.WARNING); "
+                               "from libretranslate.main import main; sys.exit(main())",
+                               "--host", "127.0.0.1", "--port", std::to_string(s.libre_port), "--load-only", "ja,en"};
+        plan.libre_run.cwd = ls.data;
+        plan.libre_run.env = ls.env;
+        libre_url = "http://127.0.0.1:" + std::to_string(s.libre_port);
+    }
     plan.translator = true;
+    plan.translate_engine = engine;
     sys::Command& cmd = plan.translate;
     cmd.argv = {c.translator};
     cmd.cwd = fs::parent(c.translator);
@@ -204,22 +241,29 @@ void plan_translator(const PlanInput& in, Plan& plan) {
     // A translator installed somewhere writable keeps its cache next to it
     // (a source build does), named after the profile; a packaged one keeps it
     // in the data folder. A game without a profile gets a cache of its own.
+    // Each engine has its own (vnhook-translate names its default likewise).
     const std::string own_cache = fs::join(cmd.cwd, "cache");
+    const std::string suffix = libre ? ".libretranslate.jsonl" : ".jsonl";
     if (!fs::is_dir(own_cache)) {
         const std::string name = profile.empty() ? g.id : fs::stem(profile);
         cmd.argv.push_back("--cache");
-        cmd.argv.push_back(fs::join(fs::join(in.data_dir, "cache"), name + ".jsonl"));
+        cmd.argv.push_back(fs::join(fs::join(in.data_dir, "cache"), name + suffix));
     } else if (profile.empty()) {
         cmd.argv.push_back("--cache");
-        cmd.argv.push_back(fs::join(own_cache, g.id + ".jsonl"));
+        cmd.argv.push_back(fs::join(own_cache, g.id + suffix));
     }
     plan.transcript = fs::join(fs::join(in.data_dir, "logs"), "transcript-" + g.id + "-" + in.timestamp + ".txt");
     cmd.argv.push_back("--out");
     cmd.argv.push_back(plan.transcript);
 
+    if (libre) {
+        cmd.argv.insert(cmd.argv.end(), {"--engine", "libretranslate", "--libretranslate", libre_url});
+        if (!s.libre_key.empty()) cmd.argv.insert(cmd.argv.end(), {"--libretranslate-key", s.libre_key});
+    }
     const std::pair<const char*, const std::string*> shared[] = {
         {"api", &s.api}, {"model", &s.model}, {"api_key", &s.api_key}, {"reasoning_effort", &s.reasoning_effort}};
     for (const auto& kv : shared) {
+        if (libre) break;  // the model's settings mean nothing to LibreTranslate
         const std::string v = value_or(g.translate, kv.first, *kv.second);
         if (v.empty()) continue;
         std::string flag = std::string("--") + kv.first;
@@ -230,6 +274,7 @@ void plan_translator(const PlanInput& in, Plan& plan) {
         cmd.argv.push_back(v);
     }
     for (const char* key : {"context", "temperature", "top_p", "top_k", "max_tokens"}) {
+        if (libre) break;
         const std::string v = value_or(g.translate, key, "");
         if (v.empty()) continue;
         std::string flag = std::string("--") + key;
@@ -251,7 +296,7 @@ void plan_learn(const PlanInput& in, Plan& plan) {
     const Game& g = *in.game;
     const Settings& s = *in.settings;
     if (!learn_enabled(g, s)) return;
-    const LearnSetup ls = learn_setup(in);
+    const PySetup ls = learn_setup(in);
     if (!ls.found) {
         plan.notes.push_back("no vnlearn: its folder wasn't found (set it in Settings)");
         return;
@@ -357,9 +402,59 @@ sys::Command inject_command_for_pid(const PlanInput& in, const Plan& plan, int b
     return injector(in, in.components->hook(bits), args);
 }
 
-LearnSetup learn_setup(const PlanInput& in) {
+namespace {
+
+// The steps that make an environment and install its packages (`pip_args`:
+// what to install, e.g. {"-r", "requirements.txt"}).
+void environment_steps(const PlanInput& in, PySetup& ls, const std::string& cwd,
+                       const std::vector<std::string>& pip_args) {
+    auto step = [&](PyStep::Kind kind, const char* what, std::vector<std::string> argv) {
+        PyStep st{kind, what, {}};
+        st.cmd.argv = std::move(argv);
+        st.cmd.cwd = cwd;
+        st.cmd.env = ls.env;
+        ls.steps.push_back(std::move(st));
+    };
+    ls.marker = fs::join(ls.venv, ".vnhook-packages");
+    if (!fs::is_file(ls.python)) {
+        const char* what = "Making its Python environment";
+        if (!in.uv.empty()) {
+            // A Python found (or chosen in Settings) is used; otherwise uv
+            // finds or downloads one. "py -3" means nothing to uv.
+            const std::string want = in.python.size() == 1 ? in.python[0]
+                                                           : ">=" + std::to_string(kPythonMajor) + "." +
+                                                                 std::to_string(kPythonMinor);
+            step(PyStep::MakeEnvironment, what, {in.uv, "venv", "--python", want, ls.venv});
+        } else if (!in.python.empty()) {
+            std::vector<std::string> argv = in.python;
+            argv.insert(argv.end(), {"-m", "venv", ls.venv});
+            step(PyStep::MakeEnvironment, what, std::move(argv));
+        } else {
+            ls.needs_python = true;
+        }
+    }
+    if (!fs::is_file(ls.marker)) {
+        const char* what = "Installing its Python packages";
+        std::vector<std::string> argv = in.uv.empty() ? std::vector<std::string>{ls.python, "-m", "pip", "install"}
+                                                      : std::vector<std::string>{in.uv, "pip", "install", "--python", ls.python};
+        argv.insert(argv.end(), pip_args.begin(), pip_args.end());
+        step(PyStep::Packages, what, std::move(argv));
+    }
+}
+
+void data_step(PySetup& ls, const char* what, std::vector<std::string> argv, const std::string& cwd) {
+    PyStep st{PyStep::Data, what, {}};
+    st.cmd.argv = std::move(argv);
+    st.cmd.cwd = cwd;
+    st.cmd.env = ls.env;
+    ls.steps.push_back(std::move(st));
+}
+
+} // namespace
+
+PySetup learn_setup(const PlanInput& in) {
     const Components& c = *in.components;
-    LearnSetup ls;
+    PySetup ls;
     ls.found = is_learn_dir(c.learn);
     if (!ls.found) return ls;
 
@@ -374,43 +469,52 @@ LearnSetup learn_setup(const PlanInput& in) {
     ls.env = {{"PYTHONUTF8", "1"}};
     if (!ls.dev) ls.env.emplace_back("VNLEARN_DATA", ls.data);
 
-    auto step = [&](LearnStep::Kind kind, const char* what, std::vector<std::string> argv) {
-        LearnStep st{kind, what, {}};
-        st.cmd.argv = std::move(argv);
-        st.cmd.cwd = c.learn;
-        st.cmd.env = ls.env;
-        ls.steps.push_back(std::move(st));
-    };
-    const std::string requirements = fs::join(c.learn, "requirements.txt");
-    if (!ls.dev) {
-        ls.marker = fs::join(ls.venv, ".vnhook-packages");
-        if (!fs::is_file(ls.python)) {
-            const char* what = "Making its Python environment";
-            if (!in.uv.empty()) {
-                // A Python found (or chosen in Settings) is used; otherwise uv
-                // finds or downloads one. "py -3" means nothing to uv.
-                const std::string want = in.python.size() == 1 ? in.python[0] : std::string(">=3.11");
-                step(LearnStep::MakeEnvironment, what, {in.uv, "venv", "--python", want, ls.venv});
-            } else if (!in.python.empty()) {
-                std::vector<std::string> argv = in.python;
-                argv.insert(argv.end(), {"-m", "venv", ls.venv});
-                step(LearnStep::MakeEnvironment, what, std::move(argv));
-            } else {
-                ls.needs_python = true;
-            }
-        }
-        if (!fs::is_file(ls.marker)) {
-            const char* what = "Installing its Python packages";
-            if (!in.uv.empty())
-                step(LearnStep::Packages, what, {in.uv, "pip", "install", "--python", ls.python, "-r", requirements});
-            else
-                step(LearnStep::Packages, what, {ls.python, "-m", "pip", "install", "-r", requirements});
-        }
-    }
+    if (!ls.dev) environment_steps(in, ls, c.learn, {"-r", fs::join(c.learn, "requirements.txt")});
     if (!fs::is_file(fs::join(ls.data, "jmdict.db")))
-        step(LearnStep::Dictionaries, "Downloading its dictionaries", {ls.python, "-m", "vnlearn", "setup"});
+        data_step(ls, "Downloading its dictionaries", {ls.python, "-m", "vnlearn", "setup"}, c.learn);
     ls.installed = ls.steps.empty() && !ls.needs_python;
     return ls;
+}
+
+PySetup libre_setup(const PlanInput& in) {
+    PySetup ls;
+    ls.found = true;  // it comes from PyPI
+    const std::string own = fs::join(in.data_dir, "libretranslate");
+    ls.venv = fs::join(own, "venv");
+    ls.data = own;
+    ls.python = venv_python(ls.venv, in.windows);
+    // Argos Translate (LibreTranslate's engine) keeps its models, and the
+    // sentence splitter's, under XDG_DATA_HOME, on every system.
+    const std::string share = fs::join(own, "share");
+    ls.env = {{"PYTHONUTF8", "1"},
+              {"PYTHONUNBUFFERED", "1"},
+              {"XDG_DATA_HOME", share},
+              {"XDG_CACHE_HOME", fs::join(own, "cache")},
+              {"XDG_CONFIG_HOME", fs::join(own, "config")}};
+
+    environment_steps(in, ls, in.data_dir, {kLibrePackage});
+    const std::string argos = fs::join(share, "argos-translate");
+    const bool models = fs::is_dir(fs::join(fs::join(argos, "packages"), "ja_en")) &&
+                        fs::is_file(fs::join(fs::join(argos, "minisbd"), "ja.onnx"));
+    if (!models) {
+        // What LibreTranslate does when it first starts, for Japanese and
+        // English only, so that starting it later needs no network. It gets
+        // the sentence splitter's models only along with the first two
+        // language models: asking again finishes an installation stopped
+        // halfway (files already there aren't downloaded again).
+        data_step(ls, "Downloading its Japanese and English models",
+                  {ls.python, "-c",
+                   "import argostranslate.sbd, libretranslate.init as i; from minisbd.models import download_models; "
+                   "i.check_and_install_models(load_only_lang_codes=['ja', 'en']); "
+                   "download_models(['ja', 'en'])"},
+                  in.data_dir);
+    }
+    ls.installed = ls.steps.empty() && !ls.needs_python;
+    return ls;
+}
+
+PySetup extra_setup(Extra e, const PlanInput& in) {
+    return e == Extra::Learn ? learn_setup(in) : libre_setup(in);
 }
 
 bool parse_python_version(const std::string& text, int& major, int& minor, int& patch) {
@@ -433,7 +537,7 @@ bool parse_python_version(const std::string& text, int& major, int& minor, int& 
 }
 
 bool python_new_enough(int major, int minor) {
-    return major > kLearnPythonMajor || (major == kLearnPythonMajor && minor >= kLearnPythonMinor);
+    return major > kPythonMajor || (major == kPythonMajor && minor >= kPythonMinor);
 }
 
 std::vector<std::vector<std::string>> python_candidates(const Settings& s, bool windows) {

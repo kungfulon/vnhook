@@ -1,4 +1,4 @@
-#include "learn_install.h"
+#include "py_install.h"
 
 #include <chrono>
 #include <ctime>
@@ -53,25 +53,26 @@ std::string first_line_of(const sys::Command& cmd, const std::atomic<bool>& canc
 
 } // namespace
 
-LearnInstall::LearnInstall(const Settings& settings, const Components& components, const std::string& data_dir)
-    : settings_(settings), components_(components), data_dir_(data_dir), log_(std::make_shared<SessionLog>()) {
+PyInstall::PyInstall(Extra extra, const Settings& settings, const Components& components, const std::string& data_dir)
+    : extra_(extra), settings_(settings), components_(components), data_dir_(data_dir),
+      log_(std::make_shared<SessionLog>()) {
     check(settings);
 }
 
-LearnInstall::~LearnInstall() {
+PyInstall::~PyInstall() {
     cancel();
     join();
 }
 
-void LearnInstall::join() {
+void PyInstall::join() {
     if (worker_.joinable()) worker_.join();
 }
 
-void LearnInstall::cancel() {
+void PyInstall::cancel() {
     cancel_ = true;
 }
 
-PlanInput LearnInstall::input() const {
+PlanInput PyInstall::input() const {
     PlanInput in;
     in.settings = &settings_;
     in.components = &components_;
@@ -80,22 +81,22 @@ PlanInput LearnInstall::input() const {
     return in;
 }
 
-PythonCheck LearnInstall::python() const {
+PythonCheck PyInstall::python() const {
     std::lock_guard<std::mutex> lock(mu_);
     return python_;
 }
 
-std::string LearnInstall::status() const {
+std::string PyInstall::status() const {
     std::lock_guard<std::mutex> lock(mu_);
     return status_;
 }
 
-void LearnInstall::set_status(const std::string& s) {
+void PyInstall::set_status(const std::string& s) {
     std::lock_guard<std::mutex> lock(mu_);
     status_ = s;
 }
 
-void LearnInstall::check(const Settings& settings) {
+void PyInstall::check(const Settings& settings) {
     if (busy() && worker_.joinable()) return;
     join();
     settings_ = settings;
@@ -104,7 +105,7 @@ void LearnInstall::check(const Settings& settings) {
     worker_ = std::thread([this] { run_check(); });
 }
 
-void LearnInstall::install() {
+void PyInstall::install() {
     const State st = state();
     if (st != State::Ready && st != State::Failed && st != State::Cancelled) return;
     join();
@@ -120,12 +121,12 @@ void LearnInstall::install() {
     });
 }
 
-void LearnInstall::run_check() {
+void PyInstall::run_check() {
     set_status("Looking for Python...");
     PythonCheck pc;
-    const LearnSetup ls = learn_setup(input());
+    const PySetup ls = extra_setup(extra_, input());
     if (!ls.found) {
-        set_status("vnlearn's folder wasn't found: set it in Settings.");
+        set_status(std::string(extra_name(extra_)) + "'s folder wasn't found: set it in Settings.");
         state_ = State::Failed;
         return;
     }
@@ -158,7 +159,7 @@ void LearnInstall::run_check() {
         }
         if (!pc.uv.empty()) {
             log_->add(LogSource::Launcher, "found uv (" + pc.uv + ")");
-            if (pc.found.empty()) pc.found = "uv (" + pc.uv + "), which downloads a Python for vnlearn";
+            if (pc.found.empty()) pc.found = "uv (" + pc.uv + "), which downloads a Python for " + extra_name(extra_);
             else pc.found += ", with uv";
         }
         if (!pc.ok()) {
@@ -166,7 +167,7 @@ void LearnInstall::run_check() {
                       "no Python 3.11 or later" + (pc.too_old.empty() ? std::string() : ", only " + pc.too_old), true);
         }
     } else {
-        pc.found = "vnlearn's Python environment (" + ls.venv + ")";
+        pc.found = std::string(extra_name(extra_)) + "'s Python environment (" + ls.venv + ")";
     }
     {
         std::lock_guard<std::mutex> lock(mu_);
@@ -177,12 +178,13 @@ void LearnInstall::run_check() {
     else state_ = pc.ok() ? State::Ready : State::NeedPython;
 }
 
-bool LearnInstall::run_step(const LearnStep& st) {
+bool PyInstall::run_step(const PyStep& st) {
     log_->add(LogSource::Launcher, "> " + sys::describe(st.cmd));
     proc_ = std::make_unique<sys::Process>();
     std::string err;
     auto out = log_;
-    if (!proc_->start(st.cmd, [out](const std::string& l) { out->add(LogSource::Learn, l); }, err)) {
+    const LogSource source = extra_ == Extra::Learn ? LogSource::Learn : LogSource::Libre;
+    if (!proc_->start(st.cmd, [out, source](const std::string& l) { out->add(source, l); }, err)) {
         log_->add(LogSource::Launcher, err, true);
         proc_.reset();
         return false;
@@ -200,7 +202,7 @@ bool LearnInstall::run_step(const LearnStep& st) {
     return code == 0;
 }
 
-void LearnInstall::run_install() {
+void PyInstall::run_install() {
     state_ = State::Installing;
     PlanInput in = input();
     {
@@ -208,28 +210,31 @@ void LearnInstall::run_install() {
         in.uv = python_.uv;
         in.python = python_.python;
     }
-    const LearnSetup ls = learn_setup(in);
+    const PySetup ls = extra_setup(extra_, in);
     if (ls.needs_python) {
         state_ = State::NeedPython;
         return;
     }
     // Only an installation gets a log file (looking for Python doesn't).
     if (log_path().empty()) {
-        const std::string path = fs::join(fs::join(data_dir_, "logs"), "vnlearn-install-" + stamp_now() + ".log");
+        const std::string log_name = extra_ == Extra::Learn ? "vnlearn" : "libretranslate";
+        const std::string path = fs::join(fs::join(data_dir_, "logs"), log_name + "-install-" + stamp_now() + ".log");
         log_->open_file(path);
         std::lock_guard<std::mutex> lock(mu_);
         log_path_ = path;
     }
-    log_->add(LogSource::Launcher, "installing vnlearn into " + (ls.dev ? ls.venv : fs::parent(ls.venv)) +
+    const std::string name = extra_name(extra_);
+    log_->add(LogSource::Launcher, "installing " + name + " into " + (ls.dev ? ls.venv : fs::parent(ls.venv)) +
                                        " with " + python().found);
+    if (!ls.dev) fs::make_dirs(fs::parent(ls.venv));  // the steps run in the data folder
     steps_ = static_cast<int>(ls.steps.size());
     for (size_t i = 0; i < ls.steps.size(); ++i) {
-        const LearnStep& st = ls.steps[i];
+        const PyStep& st = ls.steps[i];
         step_ = static_cast<int>(i) + 1;
         set_status(st.what);
         if (!run_step(st)) {
             // A half-made environment would pass for a made one next time.
-            if (st.kind == LearnStep::MakeEnvironment && !ls.dev) {
+            if (st.kind == PyStep::MakeEnvironment && !ls.dev) {
                 std::error_code ec;
                 std::filesystem::remove_all(fs::to_path(ls.venv), ec);
             }
@@ -243,13 +248,13 @@ void LearnInstall::run_install() {
             }
             return;
         }
-        if (st.kind == LearnStep::Packages && !ls.marker.empty()) {
+        if (st.kind == PyStep::Packages && !ls.marker.empty()) {
             std::string err;
             fs::write_file_atomic(ls.marker, "installed by vnhook-launcher\n", err);
         }
     }
-    set_status("vnlearn is installed.");
-    log_->add(LogSource::Launcher, "vnlearn is installed");
+    set_status(name + " is installed.");
+    log_->add(LogSource::Launcher, name + " is installed");
     state_ = State::Done;
 }
 

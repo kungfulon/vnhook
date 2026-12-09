@@ -20,8 +20,9 @@ struct PlanInput {
     std::string data_dir;   // library.json's folder: settings files, logs, caches, vnlearn
     std::string timestamp;  // for transcript names, e.g. "20261209-153000"
     bool windows = sys::kWindows;
-    // For installing vnlearn (learn_setup): the uv program, and a Python
-    // 3.11+ to run (its command, e.g. {"py", "-3"}); either may be missing.
+    // For installing vnlearn or LibreTranslate (extra_setup): the uv program,
+    // and a Python 3.11+ to run (its command, e.g. {"py", "-3"}); either may
+    // be missing.
     std::string uv;
     std::vector<std::string> python;
 };
@@ -48,8 +49,15 @@ struct Plan {
     sys::Command inject;
 
     bool translator = false;
+    std::string translate_engine = "llm";  // what the translator uses: llm | libretranslate
     sys::Command translate;
     std::string transcript;
+
+    // LibreTranslate on this computer, started with the game when the
+    // translator uses the one vnhook installs (see libre_setup()).
+    bool libre = false;
+    int libre_port = 8766;
+    sys::Command libre_run;
 
     // vnlearn, when it is wanted and installed (it is optional: see learn_setup()).
     bool learn = false;
@@ -60,21 +68,30 @@ struct Plan {
 
 Plan make_plan(const PlanInput& in);
 
-// --- vnlearn, which is installed only when the user chooses to ------------------
+// --- Optional parts, installed only when the user chooses to ------------------
+// vnlearn (the study companion) and LibreTranslate (free machine translation)
+// are Python programs, each with its own environment in the data folder.
 
-// vnlearn needs Python 3.11 or later.
-constexpr int kLearnPythonMajor = 3, kLearnPythonMinor = 11;
+enum class Extra { Learn, Libre };
+constexpr int kExtras = 2;
+const char* extra_name(Extra e);  // "vnlearn", "LibreTranslate"
 
-struct LearnStep {
-    enum Kind { MakeEnvironment, Packages, Dictionaries };
+// Both need Python 3.11 or later.
+constexpr int kPythonMajor = 3, kPythonMinor = 11;
+
+// The LibreTranslate release installed (later ones are tried when it changes).
+constexpr const char* kLibrePackage = "libretranslate==1.10.0";
+
+struct PyStep {
+    enum Kind { MakeEnvironment, Packages, Data };
     Kind kind;
     std::string what;  // for the user: "Installing its Python packages"
     sys::Command cmd;
 };
 
-// Where vnlearn lives and what installing it still takes.
-struct LearnSetup {
-    bool found = false;       // its sources are there (Components::learn)
+// Where an optional part lives and what installing it still takes.
+struct PySetup {
+    bool found = false;       // it can be installed (vnlearn: its sources are there)
     bool dev = false;         // a checkout's learn/.venv, used as it is
     std::string venv, data;   // its Python environment and data folder
     std::string python;       // the environment's Python
@@ -84,15 +101,19 @@ struct LearnSetup {
     // The environment must be made, and PlanInput names neither uv nor a
     // Python to make it with: `steps` lack that first step.
     bool needs_python = false;
-    std::vector<LearnStep> steps;  // what installing it still takes, in order
+    std::vector<PyStep> steps;  // what installing it still takes, in order
 };
-LearnSetup learn_setup(const PlanInput& in);
+PySetup learn_setup(const PlanInput& in);
+// LibreTranslate with its Japanese and English models; everything it keeps
+// (models, caches) stays in <data>/libretranslate.
+PySetup libre_setup(const PlanInput& in);
+PySetup extra_setup(Extra e, const PlanInput& in);
 
 // "Python 3.12.1" or "3.12.1" -> 3, 12, 1. False if it isn't a version.
 bool parse_python_version(const std::string& text, int& major, int& minor, int& patch);
 bool python_new_enough(int major, int minor);
-// Pythons to try for vnlearn's environment, in order: the one named in
-// Settings, else the usual commands of the system.
+// Pythons to try for an environment, in order: the one named in Settings,
+// else the usual commands of the system.
 std::vector<std::vector<std::string>> python_candidates(const Settings& s, bool windows);
 
 // vnhook-inject from the other build, attaching to `pid`, for when the first
@@ -101,6 +122,8 @@ sys::Command inject_command_for_pid(const PlanInput& in, const Plan& plan, int b
 
 // The game's effective choices, as the plan makes them (also shown in the UI).
 bool translator_enabled(const Game& g);
+// The translator's engine for the game: its Translation tab's, else Settings'.
+std::string effective_engine(const Game& g, const Settings& s);
 bool learn_enabled(const Game& g, const Settings& s);
 int game_bits(const Game& g);
 // What Auto means for this game.
@@ -110,7 +133,7 @@ StartMode effective_start(const Game& g);
 std::vector<std::string> split_args(const std::string& s);
 // A path as a Windows program under Wine sees it: C:\... inside the prefix, Z:\... elsewhere.
 std::string to_wine_path(const std::string& unix_path, const std::string& prefix);
-// "--api-key KEY" shown as "--api-key ****", for logs.
+// "--api-key KEY" (and --libretranslate-key) shown as "--api-key ****", for logs.
 std::string redact(const std::string& command_line);
 
 } // namespace vnhook::launcher

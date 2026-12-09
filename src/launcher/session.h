@@ -17,7 +17,7 @@
 
 namespace vnhook::launcher {
 
-enum class LogSource { Launcher, Hook, Translator, Learn };
+enum class LogSource { Launcher, Hook, Translator, Learn, Libre };
 
 struct LogLine {
     int64_t time;  // Unix time
@@ -64,6 +64,7 @@ public:
     int64_t ended_at() const { return ended_at_.load(); }
     bool translator_running() const { return translator_on_.load(); }
     bool learn_running() const { return learn_on_.load(); }
+    bool libre_running() const { return libre_on_.load(); }
     std::string learn_url() const;
     const Plan& plan() const { return plan_; }
 
@@ -72,6 +73,7 @@ private:
     void set_status(const std::string& s);
     void log(const std::string& text, bool error = false) { log_->add(LogSource::Launcher, text, error); }
     void start_learn();
+    void start_libre();
     void tell_learn();
     bool wait_or_stop(int ms);
 
@@ -87,7 +89,7 @@ private:
     std::atomic<bool> stop_{false};
     std::atomic<State> state_{State::Starting};
     std::atomic<int64_t> playing_since_{0}, ended_at_{0};
-    std::atomic<bool> translator_on_{false}, learn_on_{false};
+    std::atomic<bool> translator_on_{false}, learn_on_{false}, libre_on_{false};
     mutable std::mutex mu_;
     std::string status_;
 
@@ -95,7 +97,7 @@ private:
     std::atomic<bool> injected_{false};
     std::atomic<long> game_pid_{0};
 
-    std::unique_ptr<sys::Process> inject_, translate_, learn_;
+    std::unique_ptr<sys::Process> inject_, translate_, learn_, libre_;
 };
 
 const char* log_source_name(LogSource s);

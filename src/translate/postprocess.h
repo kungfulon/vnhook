@@ -25,6 +25,16 @@ std::string strip_added_asides(const std::string& ja, const std::string& en);
 // The full pipeline for a model answer (also safe on partial streamed output).
 std::string finalize_translation(const std::string& ja, const std::string& raw, const std::string& speaker_en);
 
+// Machine translation (LibreTranslate) mangles the brackets around a line, so
+// it gets the line without them: 「…」, 『…』 or （…） spanning the whole line
+// are taken off (and put back by finalize_machine_translation).
+std::string machine_translation_input(const std::string& ja);
+
+// Clean-up of a machine translation of `ja`: Japanese punctuation left in it
+// (。、！？「」), runs of dots, the ? or ! the engine dropped at the end, a
+// lowercase start; then the line's quotes or parentheses around it again.
+std::string finalize_machine_translation(const std::string& ja, const std::string& mt);
+
 // Lines without any words (……, ！？, a lone space) are converted directly so
 // the model is never asked to "translate" punctuation. Returns false for
 // lines that need the model. `en` may come back empty for blank lines.

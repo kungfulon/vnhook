@@ -41,15 +41,16 @@ language other than Japanese: its page warns if it is set to start any other
 way.
 
 When the hook is in, the translator starts (unless the game has an official
-English or you turned it off), then vnlearn, once it is installed.
+English or you turned it off), with LibreTranslate first when it translates
+with the one installed here, then vnlearn, once it is installed.
 
-**STOP** closes the translator and vnlearn; the game keeps running, so nothing
+**STOP** closes the translator, LibreTranslate and vnlearn; the game keeps running, so nothing
 unsaved is lost. Closing the game ends the session by itself. Quitting the
 launcher during a session asks first, then does the same as STOP. One game
 plays at a time.
 
-The **Log** tab shows what the launcher, the injector, the translator and
-vnlearn print, and is also written to `logs/session-<game>-<time>.log` in the
+The **Log** tab shows what the launcher, the injector, the translator,
+LibreTranslate and vnlearn print, and is also written to `logs/session-<game>-<time>.log` in the
 data folder. If something doesn't start, the reason is there.
 
 ## Installing vnlearn
@@ -85,6 +86,31 @@ the choice (vnlearn can still be installed later from Settings).
 From a source checkout, a `learn/.venv` set up by hand is used as it is, with
 `learn/data`; installing then only adds what is missing there.
 
+## Translating with LibreTranslate
+
+Games without English are translated by a language model (LLM) server by
+default: one you run, such as LM Studio, or an online API. Without one,
+[LibreTranslate](https://libretranslate.com) translates on this computer, free
+and offline, with no GPU, account or key. It is rougher than a good model (see
+[translation](translation.md#libretranslate)).
+
+It is installed like vnlearn, only when you ask: **Install LibreTranslate...**
+in Settings > Translation, on a game's Translation tab when it is the engine,
+on the welcome page, or by clicking *LibreTranslate* in the status bar. The
+same dialog looks for Python 3.11 or newer (or uv), then makes its environment,
+installs `libretranslate` and downloads its Japanese and English models: about
+620 MB in `libretranslate/` of the data folder, and its log in
+`logs/libretranslate-install-<time>.log`. Its models and caches stay in that
+folder too. Once it is installed, games translate with it.
+
+**Settings > Translation > Engine** chooses between the language model and
+LibreTranslate for every game; a game's Translation tab can choose otherwise.
+With the installed LibreTranslate, PLAY starts it on port 8766 (Settings
+changes it; one already running there is used) and STOP closes it. It takes a
+second or two to load its models, and the translator waits for it. *Server* in
+Settings can name another LibreTranslate instead (e.g. one on another
+computer, with its API key if it needs one); nothing is started then.
+
 ## A game's settings
 
 Each game has its own settings, saved as you change them. A setting that
@@ -100,17 +126,20 @@ default is what the installed `vnhook.ini` or `vnhook-translate.ini` says.
   These go to `sessions/<game>.ini` in the data folder; the injector hands that
   file to the hook (`--config`), which reads it over its `vnhook.ini`. They
   apply the next time the game starts.
-* **Translation**: whether the translator runs, the game's [profile](translation.md)
-  (glossary and prompt), and the server, model, key, reasoning effort, context
-  and sampling for this game alone. Transcripts of each session go to `logs/`.
+* **Translation**: whether the translator runs, its engine (a language model or
+  LibreTranslate), the game's [profile](translation.md) (glossary and prompt),
+  and the server, model, key, reasoning effort, context and sampling for this
+  game alone. Transcripts of each session go to `logs/`.
 * **vnlearn**: whether vnlearn starts, and the tutor profile it selects.
 
 **Settings** (the gear) holds what all games share: where the hook, translator,
 profiles and vnlearn are (found by themselves; see below), the default
-translation server, model and key, vnlearn's port and whether it opens its
-page, whether it is installed, the Python to install it with, and on macOS
-and Linux the Wine program and prefix.
-*Check the server* lists the models the server offers.
+translation engine, the language model's server, model and key,
+LibreTranslate's installation, server and port, vnlearn's port and whether it
+opens its page, whether it is installed, the Python to install vnlearn and
+LibreTranslate with, and on macOS and Linux the Wine program and prefix.
+*Check the server* lists the models the server offers, or checks that a
+LibreTranslate server translates Japanese to English.
 
 ## Where things are
 
@@ -140,7 +169,8 @@ Your library and everything the launcher writes are in the data folder:
 library.json     your games and settings
 sessions/        each game's hook settings
 logs/            session logs and translation transcripts
-cache/           translation caches, one per game profile (a source build keeps them next to vnhook-translate)
+cache/           translation caches, one per game profile and engine (a source build keeps them next to vnhook-translate)
+libretranslate/  LibreTranslate's Python environment (venv/), models (share/) and caches
 vnlearn/venv     vnlearn's Python environment
 vnlearn/data     vnlearn's dictionaries, history and settings
 ```

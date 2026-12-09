@@ -10,8 +10,8 @@
 
 #include "components.h"
 #include "images.h"
-#include "learn_install.h"
 #include "library.h"
+#include "py_install.h"
 #include "session.h"
 #include "steam.h"
 
@@ -32,7 +32,7 @@ public:
 
     void frame();
     // The window's close button: true to close now, false while asking first
-    // (a game is being played, or vnlearn is being installed).
+    // (a game is being played, or vnlearn or LibreTranslate is being installed).
     bool request_close();
     bool should_quit() const { return quit_; }
     // Before the renderer goes away.
@@ -57,14 +57,18 @@ private:
     void poll_session();
     std::shared_ptr<SessionLog> log_for(const std::string& id);
 
-    // vnlearn, which is optional: installed only when the user chooses to.
-    bool learn_installed();  // checked once a second
-    void open_learn_installer();  // the user chose to install it
-    void poll_learn_install();
-    bool learn_nag_visible();
-    void draw_learn_nag(float height);
-    void draw_learn_install();
-    void learn_install_offer();  // "isn't installed" and an Install button
+    // vnlearn and LibreTranslate, which are optional: installed only when the
+    // user chooses to.
+    PlanInput extras_input();
+    bool installed(Extra e);  // checked once a second
+    bool installing(Extra e) const;
+    bool& requested(Extra e);  // the user chose to install it and it isn't done yet
+    void open_installer(Extra e);  // the user chose to install it
+    void poll_installs();
+    int nag_extra();  // the part the reminder strip is about, or -1
+    void draw_nag(float height);
+    void draw_install_dialog();
+    void install_offer(Extra e);  // "isn't installed" and an Install button
 
     // Views.
     void draw_sidebar(float width, float height);
@@ -117,17 +121,21 @@ private:
     bool steam_only_supported_ = true;
     std::string local_path_;
 
-    // vnlearn's installation.
-    bool learn_installed_ = false;
-    double learn_checked_ = -10;
-    std::unique_ptr<LearnInstall> learn_install_;
-    bool learn_install_handled_ = true;  // its end was taken into the settings
-    bool open_learn_install_ = false;
-    bool learn_install_drawn_ = false;  // this frame (inside Settings or not)
-    bool learn_nag_hidden_ = false;
-    float learn_nag_h_ = 0.0f;  // the reminder strip's height this frame: notices sit above it     // "Not now", for this run
-    std::vector<LogLine> install_lines_;
-    size_t install_seen_ = 0;
+    // Installing vnlearn and LibreTranslate (by Extra).
+    struct ExtraState {
+        bool installed = false;
+        double checked = -10;
+        std::unique_ptr<PyInstall> install;
+        bool handled = true;  // its end was taken into the settings
+        std::vector<LogLine> lines;  // its log, as the dialog shows it
+        size_t seen = 0;
+    };
+    ExtraState extras_[kExtras];
+    Extra dialog_extra_ = Extra::Learn;  // the one the install dialog shows
+    bool open_install_ = false;
+    bool install_drawn_ = false;  // this frame (inside Settings or not)
+    bool nag_hidden_ = false;     // "Not now", for this run
+    float nag_h_ = 0.0f;          // the reminder strip's height this frame: notices sit above it
 
     // Translation server check (Settings and the Translation tab).
     struct ServerCheck;

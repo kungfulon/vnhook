@@ -62,12 +62,17 @@ struct Settings {
     // Translator defaults; "" keeps what vnhook-translate.ini says.
     std::string api, model, api_key, reasoning_effort;
     std::string translate_config;  // another vnhook-translate.ini, or ""
+    std::string engine = "llm";    // the translator's engine: llm | libretranslate (a game may say otherwise)
+    std::string libre_url;         // LibreTranslate's server; "" for the one vnhook installs, started with each game
+    std::string libre_key;         // for a LibreTranslate server that requires one
+    int libre_port = 8766;         // the installed one's port
+    bool libre_requested = false;  // the user chose to install LibreTranslate and it isn't done yet
 
     bool learn = true;       // start vnlearn with each game (once it is installed)
     bool learn_requested = false;  // the user chose to install vnlearn and it isn't done yet
     int learn_port = 8765;
     bool learn_open = true;  // open its page in the browser
-    std::string python;      // for installing vnlearn; "" finds one
+    std::string python;      // for installing vnlearn and LibreTranslate; "" finds one
 
     std::string wine, wineprefix;  // macOS, Linux
 

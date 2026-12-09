@@ -111,11 +111,47 @@ LM Studio reuses the cached prompt prefix (system prompt and examples), so the
 first token arrives in under 0.2 s and a whole line takes about 0.5 s on an
 RTX 4070 Ti.
 
-Other options: `--model`, `--api`, `--profile`, `--context N`,
+Other options: `--engine llm|libretranslate`, `--model`, `--api`, `--profile`, `--context N`,
 `--temperature`/`--top-p`/`--top-k`/`--repeat-penalty`, `--max-tokens N`,
 `--reasoning-effort E`/`--reasoning-budget N`, `--out transcript.txt`,
 `--clipboard`, `--no-overlay`. Any OpenAI-compatible server works (llama.cpp,
 Ollama, vLLM).
+
+## LibreTranslate
+
+With `engine = libretranslate`, the translator sends each line to a
+[LibreTranslate](https://libretranslate.com) server instead of a language
+model: free machine translation that runs on a CPU, with no account or key.
+The launcher installs it on request and starts it with each game
+([launcher](launcher.md#translating-with-libretranslate)). By hand:
+
+```
+pip install libretranslate          # Python 3.10 or newer
+libretranslate --host 127.0.0.1 --port 8766 --load-only ja,en
+vnhook-translate --engine libretranslate --libretranslate http://127.0.0.1:8766
+```
+
+`--libretranslate-key KEY` is for a server that requires one. The cache is
+`cache/<title>.libretranslate.jsonl`, apart from the model's.
+
+It is much rougher than a good model. It translates each line on its own, so
+omitted subjects are guessed. Names are translated by their meaning (六花
+became "six flowers"), and short spoken lines are often wrong (どうしよう became "How
+to"). The profile's prompt and examples aren't used; speaker labels still go
+through its `[names]` glossary. LibreTranslate also accepts a glossary with
+each line, but with one it drops the words around the names (六花ちゃん、待って！
+became "Rikka"), so names in the text are left to it.
+
+To help it, the translator:
+
+* sends the line without its 「」, （） or 『』 and without leading or trailing
+  …… (with them it misread more lines), then puts them back as `"`, `()` and
+  `...`;
+* restores a final `!`, `?` or `...!` the engine dropped;
+* turns Japanese punctuation it copied (。、！？…) into English, and
+  capitalizes the first word.
+
+Each line takes 15–300 ms on a CPU, and the server loads in about a second.
 
 ## Hosted APIs (OpenAI and others)
 

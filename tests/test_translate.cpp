@@ -5,6 +5,7 @@
 #include "../src/common/http.h"
 #include "../src/common/net.h"
 #include "../src/translate/cache.h"
+#include "../src/translate/libre.h"
 #include "../src/translate/llm.h"
 #include "../src/translate/postprocess.h"
 #include "../src/translate/profile.h"
@@ -405,4 +406,70 @@ TEST(llm_chat_streams_chunked_sse) {
     CHECK(request.find("Authorization: Bearer secret") != std::string::npos);
     CHECK(request.find("\"model\":\"test-model\"") != std::string::npos);
     CHECK(request.find("\"stream\":true") != std::string::npos);
+}
+
+TEST(machine_translation_ends_and_wrapping) {
+    // Leading and trailing ellipses are taken off for the engine (it does
+    // better without them), keeping ! and ?; quotes and parentheses too.
+    CHECK(machine_translation_input("「……別に、あんたのために作ったわけじゃないんだからね！」") ==
+          "別に、あんたのために作ったわけじゃないんだからね！");
+    CHECK(machine_translation_input("（どうしよう……）") == "どうしよう");
+    CHECK(machine_translation_input("「ちょ、ちょっと待って……！」") == "ちょ、ちょっと待って！");
+    CHECK(machine_translation_input("「ミユ……どこに行くの？」") == "ミユ……どこに行くの？");  // inside: kept
+    CHECK(machine_translation_input("「……」") == "……");  // nothing else: as it was
+
+    // ... and put back afterwards, with the line's quotes or parentheses.
+    CHECK(finalize_machine_translation("「……別に、あんたのために作ったわけじゃないんだからね！」",
+                                       "I don't make it for you!") == "\"...I don't make it for you!\"");
+    CHECK(finalize_machine_translation("（どうしよう……）", "What to do") == "(What to do...)");
+    CHECK(finalize_machine_translation("「ちょ、ちょっと待って……！」", "Wait a little.") == "\"Wait a little...!\"");
+    CHECK(finalize_machine_translation("「どうして？」", "Why") == "\"Why?\"");
+    CHECK(finalize_machine_translation("「……はい」", "yes") == "\"...Yes\"");
+    CHECK(finalize_machine_translation("窓の外では、桜の花びらが風に舞っていた。",
+                                       "Outside the window, the petals danced in the wind.") ==
+          "Outside the window, the petals danced in the wind.");
+    // Japanese punctuation the engine copied, and its own quotes.
+    CHECK(finalize_machine_translation("「ミユ……どこに行くの？」", "\"Miyu……where are you going？\"") ==
+          "\"Miyu... where are you going?\"");
+    CHECK(finalize_machine_translation("「……」", "......").empty());
+}
+
+TEST(libre_requests_and_answers) {
+    LibreSettings s;
+    std::string body = libre_request_body(s, "おはよう");
+    CHECK(has(body, "\"q\":\"おはよう\"") && has(body, "\"source\":\"ja\"") && has(body, "\"target\":\"en\""));
+    CHECK(has(body, "\"format\":\"text\"") && !has(body, "api_key"));
+    s.api_key = "k";
+    CHECK(has(libre_request_body(s, "x"), "\"api_key\":\"k\""));
+
+    std::string out, err;
+    CHECK(libre_parse_translation(200, "{\"translatedText\":\"Good morning\"}", out, err) && out == "Good morning");
+    CHECK(!libre_parse_translation(400, "{\"error\":\"Invalid request: missing q parameter\"}", out, err));
+    CHECK(err == "HTTP 400: Invalid request: missing q parameter");
+    CHECK(!libre_parse_translation(200, "{}", out, err) && !err.empty());
+
+    // Against a server: a translation, then its language list.
+    CHECK(net::startup());
+    ScriptedServer srv;
+    const uint16_t port = 47197;
+    auto ok200 = [](const std::string& b) {
+        return "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + std::to_string(b.size()) +
+               "\r\n\r\n" + b;
+    };
+    CHECK(srv.start(port, {ok200("{\"translatedText\":\"Why?\"}"),
+                           ok200("[{\"code\":\"en\",\"targets\":[\"ja\"]},{\"code\":\"ja\",\"targets\":[\"en\"]}]")}));
+    s.url = "http://127.0.0.1:" + std::to_string(port) + "/";
+    bool reached = false;
+    const bool translated = libre_translate(s, "どうして？", nullptr, out, err, &reached);
+    bool pair = false;
+    const bool checked = libre_check(s, pair, err);
+    srv.stop();
+    CHECK(translated && reached && out == "Why?");
+    CHECK(srv.bodies.size() == 2 && has(srv.bodies[0], "どうして？"));
+    CHECK(checked && pair);
+
+    // Nothing listening: not reached (a local server still starting, say).
+    s.url = "http://127.0.0.1:47196";
+    s.timeout_ms = 2000;
+    CHECK(!libre_translate(s, "x", nullptr, out, err, &reached) && !reached);
 }

@@ -8,6 +8,7 @@
 
 #include "../common/config.h"
 #include "../common/net.h"
+#include "../translate/libre.h"
 #include "../translate/llm.h"
 #include "fs.h"
 #include "gameinfo.h"
@@ -28,6 +29,7 @@ struct App::ServerCheck {
     std::vector<std::string> models;
     std::string message;
     std::string game;  // the game whose tab started it ("" for Settings)
+    bool libre = false;  // LibreTranslate's (Settings has both)
 };
 
 namespace {
@@ -140,11 +142,13 @@ App::App(AppOptions o) : options_(std::move(o)) {
     library_path_ = fs::join(data_dir_, "library.json");
     net::startup();
     load();
-    // vnlearn was chosen and isn't installed: look for Python in the
+    // A part was chosen and isn't installed: look for Python in the
     // background, so the reminder can say whether it is there now.
-    if (lib_.settings.learn_requested && is_learn_dir(comps_.learn) && !learn_installed()) {
-        learn_install_ = std::make_unique<LearnInstall>(lib_.settings, comps_, data_dir_);
-        learn_install_handled_ = false;
+    for (Extra e : {Extra::Learn, Extra::Libre}) {
+        if (!requested(e) || (e == Extra::Learn && !is_learn_dir(comps_.learn)) || installed(e)) continue;
+        ExtraState& x = extras_[static_cast<int>(e)];
+        x.install = std::make_unique<PyInstall>(e, lib_.settings, comps_, data_dir_);
+        x.handled = false;
     }
     if (!options_.play.empty()) {
         if (lib_.find(options_.play)) {
@@ -161,7 +165,7 @@ App::~App() {
 }
 
 void App::shutdown() {
-    learn_install_.reset();  // stops an installation
+    for (ExtraState& x : extras_) x.install.reset();  // stops an installation
     if (save_due_ > 0) save_now();
     session_.reset();
     images_.clear();
@@ -328,15 +332,23 @@ void App::play(const std::string& id) {
     auto log = log_for(id);
     session_ = std::make_unique<Session>(*g, lib_.settings, comps_, data_dir_, log);
     session_accounted_ = false;
+    // A part the game would use and that isn't installed: it starts without it.
+    auto missing = [&](Extra e, const char* without) {
+        const ExtraState& x = extras_[static_cast<int>(e)];
+        const auto st = x.install ? x.install->state() : PyInstall::State::Checking;
+        const std::string name = extra_name(e);
+        notify(st == PyInstall::State::Installing ? name + " is still being installed: this game starts " + without
+               : st == PyInstall::State::NeedPython
+                   ? name + " needs Python 3.11 or newer, which wasn't found: this game starts " + without
+                   : name + " isn't installed yet: this game starts " + without);
+        nag_hidden_ = false;
+    };
+    if (translator_enabled(*g) && effective_engine(*g, lib_.settings) == "libretranslate" &&
+        lib_.settings.libre_url.empty() && !installed(Extra::Libre))
+        missing(Extra::Libre, "without translation");
     if (lib_.settings.learn_requested && learn_enabled(*g, lib_.settings) && is_learn_dir(comps_.learn) &&
-        !learn_installed()) {
-        const auto st = learn_install_ ? learn_install_->state() : LearnInstall::State::Checking;
-        notify(st == LearnInstall::State::Installing ? "vnlearn is still being installed: this game starts without it"
-               : st == LearnInstall::State::NeedPython
-                   ? "vnlearn needs Python 3.11 or newer, which wasn't found: this game starts without it"
-                   : "vnlearn isn't installed yet: this game starts without it");
-        learn_nag_hidden_ = false;
-    }
+        !installed(Extra::Learn))
+        missing(Extra::Learn, "without vnlearn");
     if (!session_->start()) {
         notify(session_->status(), true);
     }
@@ -370,8 +382,8 @@ void App::poll_session() {
 void App::frame() {
     images_.update();
     poll_session();
-    poll_learn_install();
-    learn_install_drawn_ = false;
+    poll_installs();
+    install_drawn_ = false;
     if (save_due_ > 0 && ImGui::GetTime() >= save_due_) save_now();
 
     const ImGuiViewport* vp = ImGui::GetMainViewport();
@@ -386,8 +398,8 @@ void App::frame() {
     ImGui::PopStyleVar(3);
 
     const float status_h = ImGui::GetFrameHeight() + em() * 0.5f;
-    const float nag_h = learn_nag_visible() ? ImGui::GetFrameHeight() + em() * 0.8f : 0.0f;
-    learn_nag_h_ = nag_h;
+    const float nag_h = nag_extra() >= 0 ? ImGui::GetFrameHeight() + em() * 0.8f : 0.0f;
+    nag_h_ = nag_h;
     // Each strip below the body also takes the spacing above it.
     const float gap = ImGui::GetStyle().ItemSpacing.y;
     const float body_h = ImGui::GetContentRegionAvail().y - status_h - gap - (nag_h > 0 ? nag_h + gap : 0.0f);
@@ -399,12 +411,12 @@ void App::frame() {
     if (g) draw_game(*g);
     else draw_home();
     ImGui::EndChild();
-    if (nag_h > 0) draw_learn_nag(nag_h);
+    if (nag_h > 0) draw_nag(nag_h);
     draw_status_bar(status_h);
     ImGui::End();
 
     draw_settings();
-    draw_learn_install();
+    draw_install_dialog();
     draw_add_steam();
     draw_add_local();
     draw_confirm_remove();
@@ -413,8 +425,7 @@ void App::frame() {
 }
 
 bool App::request_close() {
-    if ((session_ && session_->active()) ||
-        (learn_install_ && learn_install_->state() == LearnInstall::State::Installing)) {
+    if ((session_ && session_->active()) || installing(Extra::Learn) || installing(Extra::Libre)) {
         open_quit_ = true;
         return false;
     }
@@ -589,16 +600,26 @@ void App::draw_home() {
                 ui::text_dim(p.steam_app ? "Steam" : "Download");
                 ImGui::TableNextColumn();
                 ImGui::TextUnformatted(p.official_english ? (p.overlay ? "official, in the panel" : "official, in the game")
-                                                          : "LLM translation");
+                                                          : "machine translation");
             }
             ImGui::EndTable();
         }
         ui::text_wrapped_dim("Other games on the same engines (SiglusEngine, KiriKiri, PAL, LUCA System) may work too.");
-        if (is_learn_dir(comps_.learn) && !learn_installed()) {
+        if (lib_.settings.libre_url.empty() && !installed(Extra::Libre)) {
+            ImGui::Spacing();
+            ImGui::Spacing();
+            ImGui::SeparatorText("Translation");
+            ui::text_wrapped_dim("Games without English are translated by a language model (LLM) server: one you run, "
+                                 "such as LM Studio or Ollama, or an online one (Settings > Translation). Without "
+                                 "one, LibreTranslate translates on this computer, for free and without a GPU, "
+                                 "though less well.");
+            install_offer(Extra::Libre);
+        }
+        if (is_learn_dir(comps_.learn) && !installed(Extra::Learn)) {
             ImGui::Spacing();
             ImGui::Spacing();
             ImGui::SeparatorText("Optional: vnlearn");
-            learn_install_offer();
+            install_offer(Extra::Learn);
         }
         ImGui::PopTextWrapPos();
         ImGui::EndChild();
@@ -743,6 +764,12 @@ void App::draw_actions(Game& g) {
             ImGui::SameLine(0, em());
             ui::text_colored(session_->translator_running() ? color::kGood : color::kDim,
                              session_->translator_running() ? "\xE2\x97\x8F translator" : "\xE2\x97\x8B translator");
+            if (session_->plan().libre) {
+                ImGui::SameLine();
+                ui::text_colored(session_->libre_running() ? color::kGood : color::kDim,
+                                 session_->libre_running() ? "\xE2\x97\x8F LibreTranslate"
+                                                           : "\xE2\x97\x8B LibreTranslate");
+            }
             ImGui::SameLine();
             ui::text_colored(session_->learn_running() ? color::kGood : color::kDim,
                              session_->learn_running() ? "\xE2\x97\x8F vnlearn" : "\xE2\x97\x8B vnlearn");
@@ -1044,15 +1071,19 @@ void App::draw_tab_overlay(Game& g) {
 void App::draw_tab_translation(Game& g) {
     ImGui::BeginChild("##scroll");
     const Preset* p = find_preset(g.preset);
-    const auto installed = installed_translate_settings(comps_, lib_.settings);
+    const auto ini_values = installed_translate_settings(comps_, lib_.settings);
     auto ini = [&](const char* k, const char* fallback) {
-        auto it = installed.find(k);
-        return it != installed.end() && !it->second.empty() ? it->second : std::string(fallback);
+        auto it = ini_values.find(k);
+        return it != ini_values.end() && !it->second.empty() ? it->second : std::string(fallback);
     };
     bool changed = false;
+    const bool libre = effective_engine(g, lib_.settings) == "libretranslate";
 
     if (p && p->official_english)
         ui::text_wrapped_dim("This game ships an official English translation, so it needs no translator.");
+    else if (libre)
+        ui::text_wrapped_dim("vnhook-translate sends each line to LibreTranslate, which translates on this computer, "
+                             "and the hook shows the English in the game.");
     else
         ui::text_wrapped_dim("vnhook-translate sends each line to a language model (LM Studio by default, or any "
                              "OpenAI-compatible API) and the hook shows the English in the game.");
@@ -1074,8 +1105,15 @@ void App::draw_tab_translation(Game& g) {
             ui::form_label("");
             ui::text_colored(color::kWarn, "vnhook-translate wasn't found: set it in Settings.");
         }
+        changed |= ui::setting_choice("Engine", g.translate, "engine", lib_.settings.engine,
+                                      {{"llm", "Language model (LLM)"}, {"libretranslate", "LibreTranslate"}},
+                                      "A language model translates best, with the profile's prompt and the lines "
+                                      "before. LibreTranslate is free and runs on this computer, but is rougher. "
+                                      "Empty: the one in Settings.");
 
-        ui::form_label("Game profile", "The prompt, examples and speaker names for this game (profiles/*.ini).");
+        ui::form_label("Game profile", libre ? "The speaker names for this game (profiles/*.ini); LibreTranslate "
+                                               "uses no prompt or examples."
+                                             : "The prompt, examples and speaker names for this game (profiles/*.ini).");
         {
             const auto profiles = translate_profiles(comps_.profiles);
             std::string preview = g.translate_profile.empty() ? "Generic (no game profile)" : g.translate_profile;
@@ -1108,97 +1146,142 @@ void App::draw_tab_translation(Game& g) {
             }
         }
 
-        const std::string def_api = !lib_.settings.api.empty() ? lib_.settings.api : ini("api", "http://127.0.0.1:1234/v1");
-        const std::string def_model = !lib_.settings.model.empty() ? lib_.settings.model : ini("model", "");
-        ui::form_section("Model");
-        changed |= ui::setting_text("Model", g.translate, "model", def_model, "The model's id on the server.");
-        if (check_ && check_->done && check_->ok && check_->game == g.id && !check_->models.empty()) {
-            ui::form_label("");
-            ImGui::SetNextItemWidth(-FLT_MIN);
-            if (ImGui::BeginCombo("##models", "Models on the server")) {
-                for (const auto& m : check_->models) {
-                    if (ImGui::Selectable(m.c_str())) {
-                        g.translate["model"] = m;
-                        changed = true;
-                    }
+        if (libre) {
+            ui::form_section("LibreTranslate");
+            ui::form_label("Server", "Set in Settings > Translation.");
+            const bool local = lib_.settings.libre_url.empty();
+            const std::string url = local ? "http://127.0.0.1:" + std::to_string(lib_.settings.libre_port)
+                                          : lib_.settings.libre_url;
+            if (local && !installed(Extra::Libre)) {
+                ImGui::TextUnformatted("On this computer, started with the game");
+                ui::form_label("");
+                install_offer(Extra::Libre);
+            } else {
+                ImGui::TextUnformatted(local ? "On this computer, started with the game" : url.c_str());
+                ui::form_label("");
+                const bool running = check_ && !check_->done;
+                ImGui::BeginDisabled(running);
+                if (ImGui::Button(running ? "Checking..." : "Check the server")) {
+                    auto c = std::make_shared<ServerCheck>();
+                    c->game = g.id;
+                    check_ = c;
+                    LibreSettings ls;
+                    ls.url = url;
+                    ls.api_key = lib_.settings.libre_key;
+                    std::thread([c, ls, local] {
+                        bool pair = false;
+                        bool reached = false;
+                        std::string err;
+                        c->ok = libre_check(ls, pair, err, &reached) && pair;
+                        c->message = c->ok    ? "LibreTranslate answers and translates Japanese to English"
+                                     : !reached && local ? "It isn't running: it starts with the game"
+                                     : !err.empty()      ? err
+                                                         : "It answers, but doesn't translate Japanese to English";
+                        c->done = true;
+                    }).detach();
                 }
-                ImGui::EndCombo();
-            }
-        }
-        changed |= ui::setting_text("Server", g.translate, "api", def_api,
-                                    "OpenAI-compatible endpoint: LM Studio's http://127.0.0.1:1234/v1, or e.g. "
-                                    "https://api.openai.com/v1.");
-        {
-            // The key: a password field.
-            ImGui::PushID("api_key");
-            const bool set = g.translate.count("api_key") > 0;
-            ImGui::TableNextRow();
-            ImGui::TableNextColumn();
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted("API key");
-            ui::help_marker("Empty: the one in Settings, then vnhook-translate.ini, then $LM_API_TOKEN or $OPENAI_API_KEY.");
-            ImGui::TableNextColumn();
-            ImGui::SetNextItemWidth(-FLT_MIN);
-            std::string key = set ? g.translate["api_key"] : std::string();
-            const char* hint = !lib_.settings.api_key.empty() ? "from Settings" : "none";
-            if (ImGui::InputTextWithHint("##key", hint, &key, ImGuiInputTextFlags_Password)) {
-                if (key.empty()) g.translate.erase("api_key");
-                else g.translate["api_key"] = key;
-                changed = true;
-            }
-            ImGui::PopID();
-        }
-        changed |= ui::setting_choice("Reasoning effort", g.translate, "reasoning_effort",
-                                      !lib_.settings.reasoning_effort.empty() ? lib_.settings.reasoning_effort
-                                                                              : ini("reasoning_effort", ""),
-                                      {{"", "Server default"},
-                                       {"none", "none"},
-                                       {"minimal", "minimal"},
-                                       {"low", "low"},
-                                       {"medium", "medium"},
-                                       {"high", "high"}},
-                                      "Reasoning models (gpt-5.x, o-series): the lowest effort is the fastest.");
-        ui::form_label("");
-        {
-            const bool running = check_ && !check_->done;
-            ImGui::BeginDisabled(running);
-            if (ImGui::Button(running ? "Checking..." : "Check the server")) {
-                auto c = std::make_shared<ServerCheck>();
-                c->game = g.id;
-                check_ = c;
-                LlmSettings s;
-                auto get = [&](const char* k, const std::string& fallback) {
-                    auto it = g.translate.find(k);
-                    return it != g.translate.end() && !it->second.empty() ? it->second : fallback;
-                };
-                s.api_base = get("api", def_api);
-                s.api_key = get("api_key", !lib_.settings.api_key.empty() ? lib_.settings.api_key : ini("api_key", ""));
-                s.timeout_ms = 10000;
-                const std::string model = get("model", def_model);
-                std::thread([c, s, model] {
-                    std::string err;
-                    c->ok = llm_list_models(s, c->models, err);
-                    if (!c->ok) {
-                        c->message = err;
-                    } else if (!model.empty() && !c->models.empty() &&
-                               std::find(c->models.begin(), c->models.end(), model) == c->models.end()) {
-                        c->message = "The server answers, but doesn't list " + model;
-                    } else {
-                        c->message = "The server answers (" + std::to_string(c->models.size()) + " models)";
-                    }
-                    c->done = true;
-                }).detach();
-            }
-            ImGui::EndDisabled();
-            if (check_ && check_->done && check_->game == g.id) {
-                ImGui::SameLine();
-                ui::text_colored(check_->ok ? color::kGood : color::kError, check_->message.c_str());
+                ImGui::EndDisabled();
+                if (check_ && check_->done && check_->game == g.id) {
+                    ImGui::SameLine();
+                    ui::text_colored(check_->ok ? color::kGood : color::kDim, check_->message.c_str());
+                }
             }
         }
 
+        const std::string def_api = !lib_.settings.api.empty() ? lib_.settings.api : ini("api", "http://127.0.0.1:1234/v1");
+        const std::string def_model = !lib_.settings.model.empty() ? lib_.settings.model : ini("model", "");
+        if (!libre) {
+            ui::form_section("Model");
+            changed |= ui::setting_text("Model", g.translate, "model", def_model, "The model's id on the server.");
+            if (check_ && check_->done && check_->ok && check_->game == g.id && !check_->models.empty()) {
+                ui::form_label("");
+                ImGui::SetNextItemWidth(-FLT_MIN);
+                if (ImGui::BeginCombo("##models", "Models on the server")) {
+                    for (const auto& m : check_->models) {
+                        if (ImGui::Selectable(m.c_str())) {
+                            g.translate["model"] = m;
+                            changed = true;
+                        }
+                    }
+                    ImGui::EndCombo();
+                }
+            }
+            changed |= ui::setting_text("Server", g.translate, "api", def_api,
+                                        "OpenAI-compatible endpoint: LM Studio's http://127.0.0.1:1234/v1, or e.g. "
+                                        "https://api.openai.com/v1.");
+            {
+                // The key: a password field.
+                ImGui::PushID("api_key");
+                const bool set = g.translate.count("api_key") > 0;
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextUnformatted("API key");
+                ui::help_marker("Empty: the one in Settings, then vnhook-translate.ini, then $LM_API_TOKEN or $OPENAI_API_KEY.");
+                ImGui::TableNextColumn();
+                ImGui::SetNextItemWidth(-FLT_MIN);
+                std::string key = set ? g.translate["api_key"] : std::string();
+                const char* hint = !lib_.settings.api_key.empty() ? "from Settings" : "none";
+                if (ImGui::InputTextWithHint("##key", hint, &key, ImGuiInputTextFlags_Password)) {
+                    if (key.empty()) g.translate.erase("api_key");
+                    else g.translate["api_key"] = key;
+                    changed = true;
+                }
+                ImGui::PopID();
+            }
+            changed |= ui::setting_choice("Reasoning effort", g.translate, "reasoning_effort",
+                                          !lib_.settings.reasoning_effort.empty() ? lib_.settings.reasoning_effort
+                                                                                  : ini("reasoning_effort", ""),
+                                          {{"", "Server default"},
+                                           {"none", "none"},
+                                           {"minimal", "minimal"},
+                                           {"low", "low"},
+                                           {"medium", "medium"},
+                                           {"high", "high"}},
+                                          "Reasoning models (gpt-5.x, o-series): the lowest effort is the fastest.");
+            ui::form_label("");
+            {
+                const bool running = check_ && !check_->done;
+                ImGui::BeginDisabled(running);
+                if (ImGui::Button(running ? "Checking..." : "Check the server")) {
+                    auto c = std::make_shared<ServerCheck>();
+                    c->game = g.id;
+                    check_ = c;
+                    LlmSettings s;
+                    auto get = [&](const char* k, const std::string& fallback) {
+                        auto it = g.translate.find(k);
+                        return it != g.translate.end() && !it->second.empty() ? it->second : fallback;
+                    };
+                    s.api_base = get("api", def_api);
+                    s.api_key = get("api_key", !lib_.settings.api_key.empty() ? lib_.settings.api_key : ini("api_key", ""));
+                    s.timeout_ms = 10000;
+                    const std::string model = get("model", def_model);
+                    std::thread([c, s, model] {
+                        std::string err;
+                        c->ok = llm_list_models(s, c->models, err);
+                        if (!c->ok) {
+                            c->message = err;
+                        } else if (!model.empty() && !c->models.empty() &&
+                                   std::find(c->models.begin(), c->models.end(), model) == c->models.end()) {
+                            c->message = "The server answers, but doesn't list " + model;
+                        } else {
+                            c->message = "The server answers (" + std::to_string(c->models.size()) + " models)";
+                        }
+                        c->done = true;
+                    }).detach();
+                }
+                ImGui::EndDisabled();
+                if (check_ && check_->done && check_->game == g.id) {
+                    ImGui::SameLine();
+                    ui::text_colored(check_->ok ? color::kGood : color::kError, check_->message.c_str());
+                }
+            }
+        }  // the model's settings
+
         ui::form_section("Output");
-        changed |= ui::setting_int("Context lines", g.translate, "context", std::atoi(ini("context", "8").c_str()), 0,
-                                   64, "Previous lines sent to the model with each line.");
+        if (!libre)
+            changed |= ui::setting_int("Context lines", g.translate, "context", std::atoi(ini("context", "8").c_str()),
+                                       0, 64, "Previous lines sent to the model with each line.");
         changed |= ui::setting_bool("Show in the game", g.translate, "overlay", true,
                                     "Send translations to the hook's panel; off prints them only.");
         changed |= ui::setting_bool("Copy to the clipboard", g.translate, "clipboard", false,
@@ -1217,8 +1300,8 @@ void App::draw_tab_learn(Game& g) {
     ui::text_wrapped_dim("vnlearn follows the game in your browser: each line with furigana, a dictionary and an "
                          "AI tutor that explains the grammar.");
     ImGui::Spacing();
-    if (is_learn_dir(comps_.learn) && !learn_installed()) {
-        learn_install_offer();
+    if (is_learn_dir(comps_.learn) && !installed(Extra::Learn)) {
+        install_offer(Extra::Learn);
         ImGui::Spacing();
     }
     if (ui::begin_form("##learn")) {
@@ -1262,13 +1345,9 @@ void App::draw_tab_learn(Game& g) {
         }
         ui::form_label("Installed");
         if (!is_learn_dir(comps_.learn)) ui::text_colored(color::kWarn, "vnlearn wasn't found: set its folder in Settings.");
-        else if (!learn_installed()) ui::text_dim("No (optional)");
+        else if (!installed(Extra::Learn)) ui::text_dim("No (optional)");
         else {
-            PlanInput lin;
-            lin.settings = &lib_.settings;
-            lin.components = &comps_;
-            lin.data_dir = data_dir_;
-            const LearnSetup ls = learn_setup(lin);
+            const PySetup ls = learn_setup(extras_input());
             ui::text_dim((ls.dev ? ls.venv : fs::parent(ls.venv)).c_str());
         }
         ui::end_form();
@@ -1360,25 +1439,36 @@ void App::draw_status_bar(float height) {
     item("32-bit hook", is_hook_dir(comps_.hook32, 32), short_path(comps_.hook32));
     item("64-bit hook", is_hook_dir(comps_.hook64, 64), short_path(comps_.hook64));
     item("Translator", fs::is_file(comps_.translator), short_path(comps_.translator));
-    // vnlearn: installed, being installed, or not (it is optional).
-    if (!is_learn_dir(comps_.learn)) {
-        item("vnlearn", false, "not found");
-    } else if (learn_install_ && learn_install_->state() == LearnInstall::State::Installing) {
-        ui::text_colored(color::kAccent, "\xE2\x97\x8C");
-        ImGui::SameLine(0, em() * 0.3f);
-        ui::text_dim("vnlearn: installing");
-        if (ImGui::IsItemClicked()) open_learn_install_ = true;
-        ImGui::SameLine(0, em() * 1.1f);
-    } else if (learn_installed()) {
-        item("vnlearn", true, short_path(comps_.learn));
-    } else {
-        ui::text_dim("\xE2\x97\x8B");
-        ImGui::SameLine(0, em() * 0.3f);
-        ui::text_dim("vnlearn");
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Not installed (optional): click to install it");
-        if (ImGui::IsItemClicked()) open_learn_installer();
-        ImGui::SameLine(0, em() * 1.1f);
-    }
+    // The optional parts: installed, being installed, or not.
+    auto extra_item = [&](Extra e, const std::string& where) {
+        const std::string name = extra_name(e);
+        if (installing(e)) {
+            ui::text_colored(color::kAccent, "\xE2\x97\x8C");
+            ImGui::SameLine(0, em() * 0.3f);
+            ui::text_dim((name + ": installing").c_str());
+            if (ImGui::IsItemClicked()) {
+                dialog_extra_ = e;
+                open_install_ = true;
+            }
+            ImGui::SameLine(0, em() * 1.1f);
+        } else if (installed(e)) {
+            item(name.c_str(), true, where);
+        } else {
+            ui::text_dim("\xE2\x97\x8B");
+            ImGui::SameLine(0, em() * 0.3f);
+            ui::text_dim(name.c_str());
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Not installed (optional): click to install it");
+            if (ImGui::IsItemClicked()) open_installer(e);
+            ImGui::SameLine(0, em() * 1.1f);
+        }
+    };
+    // LibreTranslate only once it is of use: chosen, or installed.
+    if (lib_.settings.libre_url.empty() &&
+        (lib_.settings.engine == "libretranslate" || requested(Extra::Libre) || installing(Extra::Libre) ||
+         installed(Extra::Libre)))
+        extra_item(Extra::Libre, short_path(fs::join(data_dir_, "libretranslate")));
+    if (!is_learn_dir(comps_.learn)) item("vnlearn", false, "not found");
+    else extra_item(Extra::Learn, short_path(comps_.learn));
     item("Steam", !steam_root_.empty(), steam_root_.empty() ? std::string("not found") : steam_root_);
 
     if (session_ && session_->active()) {
@@ -1446,11 +1536,28 @@ void App::draw_settings() {
         }
 
         ui::form_section("Translation");
-        const auto installed = installed_translate_settings(comps_, s);
+        const auto ini_values = installed_translate_settings(comps_, s);
         auto ini = [&](const char* k, const char* fallback) {
-            auto it = installed.find(k);
-            return it != installed.end() && !it->second.empty() ? it->second : std::string(fallback);
+            auto it = ini_values.find(k);
+            return it != ini_values.end() && !it->second.empty() ? it->second : std::string(fallback);
         };
+        ui::form_label("Engine", "What translates the games without English, unless a game's Translation tab says "
+                                 "otherwise. A language model translates best; LibreTranslate is free and runs on "
+                                 "this computer, but is rougher.");
+        {
+            const char* engines[] = {"Language model (LLM)", "LibreTranslate"};
+            int e = s.engine == "libretranslate" ? 1 : 0;
+            if (ImGui::Combo("##engine", &e, engines, 2)) {
+                s.engine = e ? "libretranslate" : "llm";
+                changed = true;
+            }
+        }
+        if (s.engine == "libretranslate" && s.libre_url.empty() && !installed(Extra::Libre)) {
+            ui::form_label("");
+            ui::text_colored(color::kWarn, "LibreTranslate isn't installed (below): games start without translation.");
+        }
+
+        ui::form_section("Language model (LLM)");
         ui::form_label("Server", "Every game's translator uses this unless its Translation tab sets another.");
         changed |= ui::input_text("##api", s.api, ini("api", "http://127.0.0.1:1234/v1").c_str());
         ui::form_label("Model");
@@ -1506,28 +1613,88 @@ void App::draw_settings() {
                 }).detach();
             }
             ImGui::EndDisabled();
-            if (check_ && check_->done && check_->game.empty()) {
+            if (check_ && check_->done && check_->game.empty() && !check_->libre) {
+                ImGui::SameLine();
+                ui::text_colored(check_->ok ? color::kGood : color::kError, check_->message.c_str());
+            }
+        }
+
+        ui::form_section("LibreTranslate");
+        ui::form_label("Installed", "LibreTranslate is optional: free machine translation on this computer, started "
+                                    "with each game. It needs Python 3.11 or newer, and about 620 MB.");
+        if (installing(Extra::Libre)) {
+            ui::text_dim(("Installing: " + extras_[static_cast<int>(Extra::Libre)].install->status()).c_str());
+            ImGui::SameLine();
+            if (ImGui::Button("Show##libreinstall")) {
+                dialog_extra_ = Extra::Libre;
+                open_install_ = true;
+            }
+        } else if (installed(Extra::Libre)) {
+            const std::string where = fs::join(data_dir_, "libretranslate");
+            ui::text_colored(color::kGood, "\xE2\x9C\x93");
+            ImGui::SameLine(0, em() * 0.3f);
+            ui::text_dim(ui::ellipsize(where, ImGui::GetContentRegionAvail().x).c_str());
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", where.c_str());
+        } else {
+            ui::text_dim("No");
+            ImGui::SameLine(0, em());
+            if (ImGui::Button("Install LibreTranslate...")) open_installer(Extra::Libre);
+        }
+        ui::form_label("Server", "Empty: the one installed here, started with each game. Or another LibreTranslate "
+                                 "server, e.g. http://192.168.1.20:5000.");
+        changed |= ui::input_text("##libreurl", s.libre_url, "the one installed here");
+        ui::form_label("API key", "For a server that requires one. Saved in the library file.");
+        changed |= ImGui::InputTextWithHint("##librekey", "none", &s.libre_key, ImGuiInputTextFlags_Password);
+        ui::form_label("Port", "The installed one's.");
+        ImGui::BeginDisabled(!s.libre_url.empty());
+        if (ImGui::InputInt("##libreport", &s.libre_port)) {
+            s.libre_port = std::clamp(s.libre_port, 1024, 65535);
+            changed = true;
+        }
+        ImGui::EndDisabled();
+        if (!s.libre_url.empty()) {
+            ui::form_label("");
+            const bool running = check_ && !check_->done;
+            ImGui::BeginDisabled(running);
+            if (ImGui::Button(running ? "Checking...##libre" : "Check the server##libre")) {
+                auto c = std::make_shared<ServerCheck>();
+                c->libre = true;
+                check_ = c;
+                LibreSettings ls;
+                ls.url = s.libre_url;
+                ls.api_key = s.libre_key;
+                std::thread([c, ls] {
+                    bool pair = false;
+                    std::string err;
+                    c->ok = libre_check(ls, pair, err) && pair;
+                    c->message = c->ok           ? "LibreTranslate answers and translates Japanese to English"
+                                 : !err.empty() ? err
+                                                : "It answers, but doesn't translate Japanese to English";
+                    c->done = true;
+                }).detach();
+            }
+            ImGui::EndDisabled();
+            if (check_ && check_->done && check_->game.empty() && check_->libre) {
                 ImGui::SameLine();
                 ui::text_colored(check_->ok ? color::kGood : color::kError, check_->message.c_str());
             }
         }
 
         ui::form_section("vnlearn");
-        const bool learn_ready = learn_installed();
+        const bool learn_ready = installed(Extra::Learn);
         ui::form_label("Installed", "vnlearn is optional: a study companion in the browser. It needs Python 3.11 or "
                                     "newer, and about 360 MB for its packages and dictionaries.");
         if (!is_learn_dir(comps_.learn)) {
             ui::text_colored(color::kWarn, "Its folder wasn't found (Components, above).");
-        } else if (learn_install_ && learn_install_->state() == LearnInstall::State::Installing) {
-            ui::text_dim(("Installing: " + learn_install_->status()).c_str());
+        } else if (installing(Extra::Learn)) {
+            ui::text_dim(("Installing: " + extras_[static_cast<int>(Extra::Learn)].install->status()).c_str());
             ImGui::SameLine();
-            if (ImGui::Button("Show##learninstall")) open_learn_install_ = true;
+            if (ImGui::Button("Show##learninstall")) {
+                dialog_extra_ = Extra::Learn;
+                open_install_ = true;
+            }
         } else if (learn_ready) {
-            PlanInput lin;
-            lin.settings = &s;
-            lin.components = &comps_;
-            lin.data_dir = data_dir_;
-            const LearnSetup ls = learn_setup(lin);
+            const PySetup ls = learn_setup(extras_input());
             const std::string where = ls.dev ? ls.venv : fs::parent(ls.venv);
             ui::text_colored(color::kGood, "\xE2\x9C\x93");
             ImGui::SameLine(0, em() * 0.3f);
@@ -1536,7 +1703,7 @@ void App::draw_settings() {
         } else {
             ui::text_dim("No");
             ImGui::SameLine(0, em());
-            if (ImGui::Button("Install vnlearn...")) open_learn_installer();
+            if (ImGui::Button("Install vnlearn...")) open_installer(Extra::Learn);
         }
         ui::form_label("Start it with each game", "Once it is installed. A game's vnlearn tab can say otherwise.");
         ImGui::BeginDisabled(!learn_ready);
@@ -1549,8 +1716,9 @@ void App::draw_settings() {
             s.learn_port = std::clamp(s.learn_port, 1024, 65535);
             changed = true;
         }
-        ui::form_label("Python", "For installing vnlearn: Python 3.11 or newer. Empty: found by itself (uv, or "
-                                 "python, py -3 or python3 from the PATH).");
+        ui::form_section("Python");
+        ui::form_label("Python", "For installing vnlearn and LibreTranslate: Python 3.11 or newer. Empty: found by "
+                                 "itself (uv, or python, py -3 or python3 from the PATH).");
         changed |= ui::input_text("##python", s.python, "automatic");
 
         if (!sys::kWindows) {
@@ -1562,7 +1730,8 @@ void App::draw_settings() {
         }
 
         ui::form_section("Data");
-        ui::form_label("Library and logs", "library.json, logs, translation caches and vnlearn's data.");
+        ui::form_label("Library and logs",
+                       "library.json, logs, translation caches, and vnlearn's and LibreTranslate's installations.");
         if (ImGui::TextLink(data_dir_.c_str())) {
             fs::make_dirs(data_dir_);
             sys::open_folder(data_dir_);
@@ -1574,7 +1743,7 @@ void App::draw_settings() {
     const float bw = em() * 6.0f;
     ImGui::SetCursorPosX(ImGui::GetContentRegionMax().x - bw);
     if (ImGui::Button("Done", ImVec2(bw, 0)) || !open) ImGui::CloseCurrentPopup();
-    draw_learn_install();  // on top of Settings when opened from it
+    draw_install_dialog();  // on top of Settings when opened from it
     ImGui::EndPopup();
 
     if (components_changed) {
@@ -1758,8 +1927,9 @@ void App::draw_confirm_quit() {
         ImGui::Text("%s is running with vnhook.", g ? g->title.c_str() : "A game");
         ui::text_dim("Quitting closes the translator and vnlearn; the game keeps running.");
     }
-    if (learn_install_ && learn_install_->state() == LearnInstall::State::Installing) {
-        ImGui::TextUnformatted("vnlearn is being installed.");
+    for (Extra e : {Extra::Libre, Extra::Learn}) {
+        if (!installing(e)) continue;
+        ImGui::Text("%s is being installed.", extra_name(e));
         ui::text_dim("Quitting stops it; installing it again later carries on where it stopped.");
     }
     ImGui::Spacing();
@@ -1777,7 +1947,7 @@ void App::draw_toasts() {
     toasts_.erase(std::remove_if(toasts_.begin(), toasts_.end(), [&](const Toast& t) { return t.until < now; }),
                   toasts_.end());
     const ImGuiViewport* vp = ImGui::GetMainViewport();
-    float y = vp->WorkPos.y + vp->WorkSize.y - em() * 3.2f - learn_nag_h_;
+    float y = vp->WorkPos.y + vp->WorkSize.y - em() * 3.2f - nag_h_;
     for (size_t i = toasts_.size(); i-- > 0;) {
         const Toast& t = toasts_[i];
         ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x - em(), y), ImGuiCond_Always, ImVec2(1, 1));
@@ -1797,7 +1967,7 @@ void App::draw_toasts() {
     }
 }
 
-// --- vnlearn's installation ---------------------------------------------------------
+// --- Optional parts: vnlearn and LibreTranslate ----------------------------------
 
 namespace {
 
@@ -1807,165 +1977,235 @@ void text_wrapped_colored(ImU32 col, const std::string& text) {
     ImGui::PopStyleColor();
 }
 
-const char* kLearnSize = "about 360 MB";
+// What each part is, for the dialog and the offers.
+struct ExtraText {
+    const char* intro;  // what it does, and that it is optional
+    const char* size;   // the installation's size
+    const char* data;   // what it downloads besides its packages
+    const char* done;   // what happens once it is installed
+};
+
+const ExtraText& extra_text(Extra e) {
+    static const ExtraText learn{
+        "vnlearn is optional. It follows the game in your browser: each line with furigana, a dictionary and an "
+        "AI tutor that explains the grammar.",
+        "about 360 MB", "dictionaries",
+        "vnlearn is installed. It starts with each game; a game's vnlearn tab can say otherwise."};
+    static const ExtraText libre{
+        "LibreTranslate translates on this computer: free, private, and offline once installed, with no GPU, "
+        "account or key. It is rougher than a good language model (names come out literally, short spoken lines "
+        "are often wrong), but it needs nothing else.",
+        "about 620 MB", "Japanese and English models",
+        "LibreTranslate is installed, and games now translate with it. Settings > Translation (or a game's "
+        "Translation tab) can switch back to a language model."};
+    return e == Extra::Learn ? learn : libre;
+}
 
 } // namespace
 
-bool App::learn_installed() {
-    const double now = ImGui::GetTime();
-    if (now - learn_checked_ >= 1.0) {
-        learn_checked_ = now;
-        PlanInput in;
-        in.settings = &lib_.settings;
-        in.components = &comps_;
-        in.data_dir = data_dir_;
-        learn_installed_ = learn_setup(in).installed;
-    }
-    return learn_installed_;
+PlanInput App::extras_input() {
+    PlanInput in;
+    in.settings = &lib_.settings;
+    in.components = &comps_;
+    in.data_dir = data_dir_;
+    return in;
 }
 
-void App::open_learn_installer() {
-    if (!learn_install_ || !learn_install_->busy()) {
+bool App::installed(Extra e) {
+    ExtraState& x = extras_[static_cast<int>(e)];
+    const double now = ImGui::GetTime();
+    if (now - x.checked >= 1.0) {
+        x.checked = now;
+        x.installed = extra_setup(e, extras_input()).installed;
+    }
+    return x.installed;
+}
+
+bool App::installing(Extra e) const {
+    const ExtraState& x = extras_[static_cast<int>(e)];
+    return x.install && x.install->state() == PyInstall::State::Installing;
+}
+
+bool& App::requested(Extra e) {
+    return e == Extra::Learn ? lib_.settings.learn_requested : lib_.settings.libre_requested;
+}
+
+void App::open_installer(Extra e) {
+    ExtraState& x = extras_[static_cast<int>(e)];
+    if (!x.install || !x.install->busy()) {
         refresh_components();
-        learn_install_ = std::make_unique<LearnInstall>(lib_.settings, comps_, data_dir_);
-        learn_install_handled_ = false;
-        install_lines_.clear();
-        install_seen_ = 0;
+        x.install = std::make_unique<PyInstall>(e, lib_.settings, comps_, data_dir_);
+        x.handled = false;
+        x.lines.clear();
+        x.seen = 0;
     }
     // The user chose it: until it is done (or they change their mind), the
     // launcher reminds them, Python being what it usually waits for.
-    if (!lib_.settings.learn_requested) {
-        lib_.settings.learn_requested = true;
+    if (!requested(e)) {
+        requested(e) = true;
         save_soon();
     }
-    learn_nag_hidden_ = false;
-    open_learn_install_ = true;
+    nag_hidden_ = false;
+    dialog_extra_ = e;
+    open_install_ = true;
 }
 
-void App::poll_learn_install() {
-    if (!learn_install_ || learn_install_handled_) return;
-    if (learn_install_->state() != LearnInstall::State::Done) return;
-    learn_install_handled_ = true;
-    lib_.settings.learn_requested = false;
-    lib_.settings.learn = true;  // installed by choice: it starts with each game
-    learn_checked_ = -10;
-    save_soon();
-    notify("vnlearn is installed: it starts with each game");
+void App::poll_installs() {
+    for (Extra e : {Extra::Learn, Extra::Libre}) {
+        ExtraState& x = extras_[static_cast<int>(e)];
+        if (!x.install || x.handled || x.install->state() != PyInstall::State::Done) continue;
+        x.handled = true;
+        x.checked = -10;
+        requested(e) = false;
+        // Installed by choice: it is used from now on.
+        if (e == Extra::Learn) {
+            lib_.settings.learn = true;
+            notify("vnlearn is installed: it starts with each game");
+        } else {
+            lib_.settings.engine = "libretranslate";
+            notify("LibreTranslate is installed: games now translate with it");
+        }
+        save_soon();
+    }
 }
 
-bool App::learn_nag_visible() {
-    if (learn_install_ && learn_install_->state() == LearnInstall::State::Installing) return true;
-    return lib_.settings.learn_requested && !learn_nag_hidden_ && is_learn_dir(comps_.learn) && !learn_installed();
+int App::nag_extra() {
+    const Extra order[] = {Extra::Libre, Extra::Learn};  // translation first
+    for (Extra e : order) {
+        if (installing(e)) return static_cast<int>(e);
+    }
+    if (nag_hidden_) return -1;
+    for (Extra e : order) {
+        if (!requested(e) || (e == Extra::Learn && !is_learn_dir(comps_.learn))) continue;
+        if (!installed(e)) return static_cast<int>(e);
+    }
+    return -1;
 }
 
-// A strip above the status bar: the installation's progress while the dialog
-// is hidden, or, once the user chose vnlearn and it isn't installed, a reminder
-// of what it waits for, on every page until it is done or declined.
-void App::draw_learn_nag(float height) {
-    using S = LearnInstall::State;
-    const S st = learn_install_ ? learn_install_->state() : S::Checking;
-    const bool installing = learn_install_ && st == S::Installing;
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, installing ? color::rgb(0x18233A) : color::rgb(0x2E2614));
+// A strip above the status bar: an installation's progress while the dialog
+// is hidden, or, once the user chose to install a part and it isn't
+// installed, a reminder of what it waits for, on every page until it is done
+// or declined.
+void App::draw_nag(float height) {
+    const int which = nag_extra();
+    if (which < 0) return;
+    const Extra e = static_cast<Extra>(which);
+    const std::string name = extra_name(e);
+    const PyInstall* li = extras_[which].install.get();
+    using S = PyInstall::State;
+    const S st = li ? li->state() : S::Checking;
+    const bool busy = li && st == S::Installing;
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, busy ? color::rgb(0x18233A) : color::rgb(0x2E2614));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(em() * 0.9f, (height - ImGui::GetFrameHeight()) * 0.5f));
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0.0f);
-    ImGui::BeginChild("##learnnag", ImVec2(0, height), ImGuiChildFlags_AlwaysUseWindowPadding,
-                      ImGuiWindowFlags_NoScrollbar);
+    ImGui::BeginChild("##nag", ImVec2(0, height), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar);
     ImGui::PopStyleVar(2);
     ImGui::AlignTextToFramePadding();
-    if (installing) {
-        const std::string text = "Installing vnlearn: " + learn_install_->status() + " (step " +
-                                 std::to_string(learn_install_->step()) + " of " +
-                                 std::to_string(learn_install_->steps()) + ")";
+    if (busy) {
+        const std::string text = "Installing " + name + ": " + li->status() + " (step " + std::to_string(li->step()) +
+                                 " of " + std::to_string(li->steps()) + ")";
         ImGui::TextUnformatted(text.c_str());
         ImGui::SameLine(0, em());
-        if (ImGui::Button("Show")) open_learn_install_ = true;
+        if (ImGui::Button("Show")) {
+            dialog_extra_ = e;
+            open_install_ = true;
+        }
     } else {
         std::string text;
-        if (learn_install_ && st == S::Ready && !learn_install_->python().needed)
-            text = "\xE2\x9A\xA0  vnlearn's installation isn't finished: it can carry on now.";
-        else if (learn_install_ && st == S::Ready)
-            text = "\xE2\x9A\xA0  vnlearn can be installed now: found " + learn_install_->python().found + ".";
-        else if (learn_install_ && st == S::NeedPython)
-            text = "\xE2\x9A\xA0  vnlearn needs Python 3.11 or newer, and none was found.";
-        else if (learn_install_ && (st == S::Failed || st == S::Cancelled))
-            text = "\xE2\x9A\xA0  vnlearn's installation didn't finish.";
+        if (li && st == S::Ready && !li->python().needed)
+            text = "\xE2\x9A\xA0  " + name + "'s installation isn't finished: it can carry on now.";
+        else if (li && st == S::Ready)
+            text = "\xE2\x9A\xA0  " + name + " can be installed now: found " + li->python().found + ".";
+        else if (li && st == S::NeedPython)
+            text = "\xE2\x9A\xA0  " + name + " needs Python 3.11 or newer, and none was found.";
+        else if (li && (st == S::Failed || st == S::Cancelled))
+            text = "\xE2\x9A\xA0  " + name + "'s installation didn't finish.";
         else
-            text = "\xE2\x9A\xA0  You chose to install vnlearn: it needs Python 3.11 or newer.";
-        const float buttons = ImGui::CalcTextSize("Install vnlearn...Not nowDon't install it").x +
+            text = "\xE2\x9A\xA0  You chose to install " + name + ": it needs Python 3.11 or newer.";
+        const std::string install = "Install " + name + "...";
+        const float buttons = ImGui::CalcTextSize((install + "Not nowDon't install it").c_str()).x +
                               ImGui::GetStyle().FramePadding.x * 6 + ImGui::GetStyle().ItemSpacing.x * 2;
         const float room = ImGui::GetContentRegionAvail().x - buttons - em();
         ui::text_colored(color::kWarn, ui::ellipsize(text, room).c_str());
         if (ImGui::IsItemHovered() && ImGui::CalcTextSize(text.c_str()).x > room) ImGui::SetTooltip("%s", text.c_str());
         ImGui::SameLine(ImGui::GetContentRegionMax().x - buttons);
-        if (ImGui::Button("Install vnlearn...")) open_learn_installer();
+        if (ImGui::Button(install.c_str())) open_installer(e);
         ImGui::SameLine();
-        if (ImGui::Button("Not now")) learn_nag_hidden_ = true;
+        if (ImGui::Button("Not now")) nag_hidden_ = true;
         ImGui::SetItemTooltip("Hide this until the launcher starts again");
         ImGui::SameLine();
         if (ImGui::Button("Don't install it")) {
-            lib_.settings.learn_requested = false;
+            requested(e) = false;
             save_soon();
         }
-        ImGui::SetItemTooltip("vnlearn stays optional: Settings can install it later");
+        ImGui::SetItemTooltip("%s stays optional: Settings can install it later", name.c_str());
     }
     ImGui::EndChild();
     ImGui::PopStyleColor();
 }
 
-void App::learn_install_offer() {
-    if (learn_install_ && learn_install_->state() == LearnInstall::State::Installing) {
-        ui::text_dim(("Installing vnlearn: " + learn_install_->status()).c_str());
+void App::install_offer(Extra e) {
+    const std::string name = extra_name(e);
+    ImGui::PushID(static_cast<int>(e));
+    const ExtraState& x = extras_[static_cast<int>(e)];
+    if (installing(e)) {
+        ui::text_dim(("Installing " + name + ": " + x.install->status()).c_str());
         ImGui::SameLine();
-        if (ImGui::Button("Show##learninstall")) open_learn_install_ = true;
-        return;
+        if (ImGui::Button("Show")) {
+            dialog_extra_ = e;
+            open_install_ = true;
+        }
+    } else {
+        const ExtraText& t = extra_text(e);
+        ui::text_wrapped_dim((name + " isn't installed. It is optional: it needs Python 3.11 or newer, and " + t.size +
+                              " for its packages and " + t.data + ".")
+                                 .c_str());
+        if (ImGui::Button(("Install " + name + "...").c_str())) open_installer(e);
     }
-    ui::text_wrapped_dim((std::string("vnlearn isn't installed. It is optional: it needs Python 3.11 or newer, and ") +
-                          kLearnSize + " for its packages and dictionaries.")
-                             .c_str());
-    if (ImGui::Button("Install vnlearn...")) open_learn_installer();
+    ImGui::PopID();
 }
 
-void App::draw_learn_install() {
+void App::draw_install_dialog() {
     // Called inside Settings when that is open (a modal opened from a modal
     // stacks on it), else at the top level: once a frame either way.
-    if (learn_install_drawn_) return;
-    learn_install_drawn_ = true;
-    if (open_learn_install_) {
-        open_learn_install_ = false;
-        ImGui::OpenPopup("Install vnlearn");
+    if (install_drawn_) return;
+    install_drawn_ = true;
+    const Extra e = dialog_extra_;
+    const std::string name = extra_name(e);
+    const std::string title = "Install " + name + "###install";
+    if (open_install_) {
+        open_install_ = false;
+        ImGui::OpenPopup(title.c_str());
     }
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     const float w = std::min(em() * 40.0f, vp->WorkSize.x * 0.92f);
     ImGui::SetNextWindowSizeConstraints(ImVec2(w, 0), ImVec2(w, vp->WorkSize.y * 0.92f));
     ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    if (!ImGui::BeginPopupModal("Install vnlearn", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
-    if (!learn_install_) {
+    if (!ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+    ExtraState& x = extras_[static_cast<int>(e)];
+    if (!x.install) {
         ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
         return;
     }
-    using S = LearnInstall::State;
-    LearnInstall& li = *learn_install_;
+    using S = PyInstall::State;
+    PyInstall& li = *x.install;
     const S st = li.state();
     const PythonCheck pc = li.python();
-    PlanInput in;
-    in.settings = &lib_.settings;
-    in.components = &comps_;
-    in.data_dir = data_dir_;
-    const LearnSetup ls = learn_setup(in);
+    const PySetup ls = extra_setup(e, extras_input());
+    const ExtraText& text = extra_text(e);
     bool close = false;
     auto decline = [&] {
-        lib_.settings.learn_requested = false;
+        requested(e) = false;
         save_soon();
         close = true;
     };
 
     ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextWrapped("vnlearn is optional. It follows the game in your browser: each line with furigana, a "
-                       "dictionary and an AI tutor that explains the grammar.");
+    ImGui::TextWrapped("%s", text.intro);
     const std::string where = ls.dev ? ls.venv : fs::parent(ls.venv);
-    ui::text_wrapped_dim(("Installing it puts its Python packages and dictionaries in " + where + ": " + kLearnSize +
-                          ", downloaded once. Nothing is installed anywhere else.")
+    ui::text_wrapped_dim(("Installing it puts its Python packages and " + std::string(text.data) + " in " + where +
+                          ": " + text.size + ", downloaded once. Nothing is installed anywhere else.")
                              .c_str());
 
     ImGui::SeparatorText("Python");
@@ -1974,7 +2214,7 @@ void App::draw_learn_install() {
     } else if (pc.ok()) {
         text_wrapped_colored(color::kGood, "\xE2\x9C\x93 " + pc.found);
     } else {
-        text_wrapped_colored(color::kError, "\xE2\x9C\x97 vnlearn needs Python 3.11 or newer, and none was found.");
+        text_wrapped_colored(color::kError, "\xE2\x9C\x97 " + name + " needs Python 3.11 or newer, and none was found.");
         if (!pc.too_old.empty()) ui::text_wrapped_dim(("Found " + pc.too_old + ", which is too old.").c_str());
         ImGui::Spacing();
 #if defined(__APPLE__)
@@ -1986,8 +2226,9 @@ void App::draw_learn_install() {
         ImGui::TextWrapped("Install Python 3.11 or newer from your distribution, with its venv module (Debian and "
                            "Ubuntu: sudo apt install python3 python3-venv).");
 #endif
-        ui::text_wrapped_dim("Or install uv (docs.astral.sh/uv), which downloads a Python for vnlearn by itself. "
-                             "Then press Check again.");
+        ui::text_wrapped_dim(("Or install uv (docs.astral.sh/uv), which downloads a Python for " + name +
+                              " by itself. Then press Check again.")
+                                 .c_str());
         ImGui::Spacing();
         if (ImGui::Button("Download Python")) sys::open_url("https://www.python.org/downloads/");
         ImGui::SameLine();
@@ -2011,22 +2252,21 @@ void App::draw_learn_install() {
             ImGui::Text("Step %d of %d: %s", li.step(), li.steps(), li.status().c_str());
             ImGui::ProgressBar(-1.0f * static_cast<float>(ImGui::GetTime()), ImVec2(-FLT_MIN, em() * 0.5f), "");
         } else if (st == S::Done) {
-            text_wrapped_colored(color::kGood, "\xE2\x9C\x93 vnlearn is installed. It starts with each game; a "
-                                               "game's vnlearn tab can say otherwise.");
+            text_wrapped_colored(color::kGood, std::string("\xE2\x9C\x93 ") + text.done);
         } else if (st == S::Failed) {
             text_wrapped_colored(color::kError, li.status());
         } else {
             ui::text_wrapped_dim("Cancelled. Installing again carries on where it stopped.");
         }
-        install_seen_ = li.log()->copy_since(install_seen_, install_lines_);
+        x.seen = li.log()->copy_since(x.seen, x.lines);
         ImGui::PushStyleColor(ImGuiCol_ChildBg, color::rgb(0x111318));
         ImGui::BeginChild("##installlog", ImVec2(0, em() * 9.0f), ImGuiChildFlags_Borders,
                           ImGuiWindowFlags_HorizontalScrollbar);
         const bool at_end = ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 1.0f;
-        for (const auto& l : install_lines_) {
-            ImGui::PushStyleColor(ImGuiCol_Text, l.error ? color::kError
-                                                 : l.source == LogSource::Learn ? color::kText
-                                                                                : color::kDim);
+        for (const auto& l : x.lines) {
+            ImGui::PushStyleColor(ImGuiCol_Text, l.error                          ? color::kError
+                                                 : l.source != LogSource::Launcher ? color::kText
+                                                                                   : color::kDim);
             ImGui::TextUnformatted(l.text.c_str());
             ImGui::PopStyleColor();
         }
@@ -2040,6 +2280,7 @@ void App::draw_learn_install() {
 
     ImGui::Spacing();
     const float bw = em() * 7.5f;
+    const std::string dont = "Don't install " + name;
     switch (st) {
     case S::Ready:
         if (ui::colored_button("Install", color::kAccent, color::rgb(0x82ADFF), ImVec2(bw, 0))) li.install();
@@ -2058,13 +2299,13 @@ void App::draw_learn_install() {
         ImGui::SameLine();
         if (ImGui::Button("Close", ImVec2(bw, 0))) close = true;
         ImGui::SameLine(0, em());
-        if (ImGui::TextLink("Don't install vnlearn")) decline();
+        if (ImGui::TextLink(dont.c_str())) decline();
         break;
     case S::NeedPython:
         if (ImGui::Button("Close", ImVec2(bw, 0))) close = true;
         ImGui::SetItemTooltip("A reminder stays at the bottom of the window");
         ImGui::SameLine(0, em());
-        if (ImGui::TextLink("Don't install vnlearn")) decline();
+        if (ImGui::TextLink(dont.c_str())) decline();
         break;
     case S::Checking:
         if (ImGui::Button("Cancel", ImVec2(bw, 0))) decline();

@@ -1,9 +1,10 @@
-// vnhook-translate: reads lines from the hook, translates them with a local
-// LLM and sends the translations back for the in-game overlay.
+// vnhook-translate: reads lines from the hook, translates them with an LLM
+// (any OpenAI-compatible server) or LibreTranslate (free machine
+// translation), and sends the translations back for the in-game overlay.
 //
 // Threads: main reads the hook connection and queues jobs; a worker runs the
-// LLM. A newly displayed line drops queued jobs and aborts the running one,
-// so fast clicking or skip mode never builds a backlog.
+// translation. A newly displayed line drops queued jobs and aborts the running
+// one, so fast clicking or skip mode never builds a backlog.
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -25,6 +26,7 @@
 #include "../common/json.h"
 #include "../common/net.h"
 #include "cache.h"
+#include "libre.h"
 #include "llm.h"
 #include "postprocess.h"
 #include "profile.h"
@@ -36,7 +38,9 @@ namespace {
 struct Options {
     std::string host = kDefaultHost;
     uint16_t port = kDefaultPort;
+    std::string engine = "llm";  // llm | libretranslate
     LlmSettings llm;
+    LibreSettings libre;
     std::string profile_path;
     std::string cache_path;
     std::string out_path;
@@ -153,12 +157,57 @@ private:
                        .line());
     }
 
+    bool libre() const { return opt_.engine == "libretranslate"; }
+    const std::string& engine_id() const { return libre() ? opt_.engine : opt_.llm.model; }
+
+    // LibreTranslate. For a line (`for_line`), it waits while LibreTranslate
+    // starts (the launcher starts it with the game) and reports failures.
+    // False if aborted or failed.
+    bool ask_libre(const Job& job, const std::string& text, const std::string& name_en, std::string& out,
+                   bool for_line = true) {
+        const auto start = std::chrono::steady_clock::now();
+        bool told_waiting = false;
+        for (;;) {
+            std::string err;
+            bool reached = false;
+            const auto stale = [&] { return queue_.stale(job); };
+            if (libre_translate(opt_.libre, text, stale, out, err, &reached)) return true;
+            if (err == "aborted" || stale()) return false;
+            if (for_line && !reached && std::chrono::steady_clock::now() - start < std::chrono::seconds(90)) {
+                if (!told_waiting) {
+                    send(job, name_en, "[waiting for LibreTranslate...]", false);
+                    told_waiting = true;
+                }
+                for (int i = 0; i < 10 && !stale(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                continue;
+            }
+            if (for_line) {
+                out_.write(std::string(kIndent) + "! translation failed: " + err + "\n");
+                send(job, name_en, "[translation failed: " + err + "]", true);
+            }
+            return false;
+        }
+    }
+
     // English label for the speaker box: glossary, then cache, then the model.
-    std::string speaker_label(const std::string& name_ja) {
+    std::string speaker_label(const Job& job, const std::string& name_ja) {
         std::string en = lookup_name(profile_, name_ja);
         if (!en.empty()) return en;
         const std::string key = "Name\t" + name_ja;
         if (cache_.lookup(key, en)) return en;
+        if (libre()) {
+            std::string mt;
+            if (!ask_libre(job, name_ja, std::string(), mt, false)) return name_ja;
+            // "girl" -> "Girl", "six flowers" -> "Six Flowers"
+            en = finalize_machine_translation(name_ja, mt);
+            while (!en.empty() && (en.back() == '.' || en.back() == '!' || en.back() == '?')) en.pop_back();
+            for (size_t i = 0; i < en.size(); ++i) {
+                if ((i == 0 || en[i - 1] == ' ') && en[i] >= 'a' && en[i] <= 'z') en[i] = static_cast<char>(en[i] - 32);
+            }
+            if (en.empty() || en.size() > 40) return name_ja;
+            cache_.store(key, en, -1, -1, engine_id());
+            return en;
+        }
         LlmSettings s = opt_.llm;
         s.max_tokens = 32;
         s.temperature = 0;
@@ -185,7 +234,7 @@ private:
             if (opt_.verbose) out_.write(std::string(kIndent) + "# unusable name label: " + raw + "\n");
             return name_ja;
         }
-        cache_.store(key, en, -1, -1, opt_.llm.model);
+        cache_.store(key, en, -1, -1, engine_id());
         return en;
     }
 
@@ -257,18 +306,24 @@ private:
             en = job.text_official;
             if (en.empty()) return;
         } else {
-            name_en = choice || job.name_ja.empty() ? std::string() : speaker_label(job.name_ja);
+            name_en = choice || job.name_ja.empty() ? std::string() : speaker_label(job, job.name_ja);
             if (queue_.stale(job)) return;
             if (translate_without_words(job.text_ja, en)) {
                 if (en.empty()) return;  // blank line: nothing to show
             } else if (cache_.lookup(key, en)) {
-                en = finalize_translation(job.text_ja, en, name_en);  // entries from older versions
+                if (!libre()) en = finalize_translation(job.text_ja, en, name_en);  // entries from older versions
+            } else if (libre()) {
+                std::string mt;
+                if (!ask_libre(job, machine_translation_input(job.text_ja), name_en, mt)) return;
+                en = finalize_machine_translation(job.text_ja, mt);
+                if (en.empty()) return;
+                cache_.store(key, en, job.scene, job.line, engine_id());
             } else {
                 std::string raw;
                 if (!ask_model(job, user, name_en, raw)) return;
                 en = finalize_translation(job.text_ja, raw, name_en);
                 if (en.empty()) return;
-                cache_.store(key, en, job.scene, job.line, opt_.llm.model);
+                cache_.store(key, en, job.scene, job.line, engine_id());
             }
             send(job, name_en, en, true);
         }
@@ -310,6 +365,10 @@ void usage() {
         "Settings come from vnhook-translate.ini next to the program (or --config FILE);\n"
         "command-line options override them.\n"
         "\n"
+        "  --engine E         llm (default): a language model on an OpenAI-compatible server;\n"
+        "                     libretranslate: LibreTranslate, free machine translation\n"
+        "  --libretranslate URL  LibreTranslate's server (default http://127.0.0.1:5000)\n"
+        "  --libretranslate-key KEY  for a LibreTranslate server that requires one\n"
         "  --api URL          OpenAI-compatible endpoint, http:// or https://\n"
         "                     (default http://127.0.0.1:1234/v1, e.g. https://api.openai.com/v1)\n"
         "  --model NAME       model id, e.g. shisa-v2.1-qwen3-8b or gpt-5.4-mini\n"
@@ -341,7 +400,10 @@ std::string resolve(const std::string& base_dir, const std::string& p) {
 bool truthy(const std::string& v) { return v == "1" || v == "true" || v == "yes" || v == "on"; }
 
 void apply(Options& o, const std::string& k, const std::string& v, const std::string& base_dir) {
-    if (k == "api") o.llm.api_base = v;
+    if (k == "engine") o.engine = v;
+    else if (k == "libretranslate") o.libre.url = v;
+    else if (k == "libretranslate_key") o.libre.api_key = v;
+    else if (k == "api") o.llm.api_base = v;
     else if (k == "model") o.llm.model = v;
     else if (k == "api_key") o.llm.api_key = v;
     else if (k == "profile") o.profile_path = resolve(base_dir, v);
@@ -384,7 +446,8 @@ bool parse_args(int argc, char** argv, Options& o, const std::string& exe_dir) {
             for (char& c : k) if (c == '-') c = '_';
             std::string v = argv[++i];
             if (k == "config") continue;
-            if (k != "api" && k != "model" && k != "api_key" && k != "profile" && k != "cache" && k != "out" &&
+            if (k != "engine" && k != "libretranslate" && k != "libretranslate_key" && k != "api" && k != "model" &&
+                k != "api_key" && k != "profile" && k != "cache" && k != "out" &&
                 k != "context" && k != "temperature" && k != "top_p" && k != "top_k" && k != "repeat_penalty" &&
                 k != "max_tokens" && k != "reasoning_effort" && k != "reasoning_budget" && k != "host" &&
                 k != "port")
@@ -415,7 +478,12 @@ int main(int argc, char** argv) {
             }
         }
     }
-    if (opt.llm.model.empty()) {
+    const bool libre = opt.engine == "libretranslate";
+    if (!libre && opt.engine != "llm") {
+        std::fprintf(stderr, "unknown engine '%s': llm or libretranslate\n", opt.engine.c_str());
+        return 2;
+    }
+    if (!libre && opt.llm.model.empty()) {
         std::fprintf(stderr, "no model configured: pass --model or set model= in vnhook-translate.ini\n");
         return 2;
     }
@@ -426,7 +494,10 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "%s\n", err.c_str());
         return 1;
     }
-    if (opt.cache_path.empty()) opt.cache_path = exe_dir + "cache/" + profile.title + ".jsonl";
+    // Each engine has its own cache: machine translations must not stand in
+    // for a model's once a model is set up, nor the other way round.
+    if (opt.cache_path.empty())
+        opt.cache_path = exe_dir + "cache/" + profile.title + (libre ? ".libretranslate" : "") + ".jsonl";
     TranslationCache cache;
     if (opt.use_cache && !cache.open(opt.cache_path, err)) {
         std::fprintf(stderr, "%s\n", err.c_str());
@@ -439,14 +510,42 @@ int main(int argc, char** argv) {
 
     Transcript out;
     out.open(opt.out_path);
-    out.write("# profile: " + profile.title + ", model: " + opt.llm.model + " @ " + opt.llm.api_base +
-              ", cached lines: " + std::to_string(cache.size()) + "\n");
-    std::vector<std::string> models;
-    if (!llm_list_models(opt.llm, models, err)) {
-        out.write("# warning: LLM server check failed: " + err +
-                  (err.find("401") != std::string::npos ? " (set LM_API_TOKEN or api_key)" : "") + "\n");
-    } else if (!models.empty() && std::find(models.begin(), models.end(), opt.llm.model) == models.end()) {
-        out.write("# warning: the server does not list model '" + opt.llm.model + "'\n");
+    if (libre) {
+        out.write("# profile: " + profile.title + ", LibreTranslate @ " + opt.libre.url +
+                  ", cached lines: " + std::to_string(cache.size()) + "\n");
+        // It may still be starting (the launcher starts it with the game):
+        // checked in the background, without holding up the hook connection
+        // (before translating, for --stdin).
+        auto check = [&out, s = opt.libre] {
+            const auto start = std::chrono::steady_clock::now();
+            for (;;) {
+                bool has_pair = false, reached = false;
+                std::string e;
+                if (libre_check(s, has_pair, e, &reached)) {
+                    out.write(has_pair ? "# LibreTranslate is ready (" + s.source + " -> " + s.target + ")\n"
+                                       : "# warning: LibreTranslate doesn't translate " + s.source + " -> " + s.target +
+                                             " (start it with --load-only " + s.source + "," + s.target + ")\n");
+                    return;
+                }
+                if (reached || std::chrono::steady_clock::now() - start > std::chrono::seconds(90)) {
+                    out.write("# warning: LibreTranslate check failed: " + e + "\n");
+                    return;
+                }
+                std::this_thread::sleep_for(std::chrono::seconds(1));
+            }
+        };
+        if (opt.from_stdin) check();
+        else std::thread(check).detach();
+    } else {
+        out.write("# profile: " + profile.title + ", model: " + opt.llm.model + " @ " + opt.llm.api_base +
+                  ", cached lines: " + std::to_string(cache.size()) + "\n");
+        std::vector<std::string> models;
+        if (!llm_list_models(opt.llm, models, err)) {
+            out.write("# warning: LLM server check failed: " + err +
+                      (err.find("401") != std::string::npos ? " (set LM_API_TOKEN or api_key)" : "") + "\n");
+        } else if (!models.empty() && std::find(models.begin(), models.end(), opt.llm.model) == models.end()) {
+            out.write("# warning: the server does not list model '" + opt.llm.model + "'\n");
+        }
     }
 
     JobQueue queue;
