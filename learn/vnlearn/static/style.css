@@ -170,6 +170,21 @@ button.add.done { color: var(--green); border-color: var(--green); }
 .history .ht { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .history .hx { color: var(--green); flex: none; }
 
+/* dictionary page */
+.dict { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+.dict-form input { width: 100%; box-sizing: border-box; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 12px 16px; font-family: var(--jp), var(--ui); font-size: 22px; }
+.dict-form input:focus { outline: none; border-color: var(--accent); }
+.dict-recent { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 22px; }
+.dict-recent .chip { background: none; cursor: pointer; font-family: var(--jp), var(--ui); }
+.dict-recent .chip:hover { border-color: var(--accent); color: var(--text); }
+.dict-group { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 18px 14px; margin-bottom: 12px; }
+.dict-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.dict-title .jp { font-family: var(--jp), var(--ui); margin-right: 4px; }
+.dict-group .entry .forms { font-size: 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.dict-group .entry .forms .add { margin-left: auto; font-family: var(--ui); }
+.dict-group .entry .common { margin-left: 2px; }
+
 /* deck */
 .deck-head { display: flex; align-items: center; gap: 10px; }
 .deck-head h3 { margin: 0; }

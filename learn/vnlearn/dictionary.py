@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import sqlite3
 import urllib.request
 import zipfile
@@ -144,15 +145,72 @@ class Dictionary:
         ).fetchall()
         entries = []
         for eid, common, data, form_common in rows:
-            d = json.loads(data)
-            entry = Entry(
-                id=eid,
-                kanji=d["k"],
-                kana=d["r"],
-                common=bool(common),
-                senses=[Sense(s["p"], s["g"], s["m"], s["i"]) for s in d["s"]],
-            )
+            entry = _entry(eid, common, data)
             reading_match = bool(reading) and reading in entry.kana
             entries.append(((not reading_match, not form_common, not common, eid), entry))
         entries.sort(key=lambda x: x[0])
         return [e for _, e in entries[:limit]]
+
+    def starting_with(self, prefix: str, limit: int = 20) -> list[Entry]:
+        """Entries with a spelling that starts with `prefix` (and is longer),
+        common ones and shorter spellings first."""
+        rows = self._con.execute(
+            "SELECT e.id, e.common, e.data FROM form f JOIN entry e ON e.id=f.entry_id "
+            "WHERE f.form>? AND f.form<? GROUP BY e.id "
+            "ORDER BY MAX(f.common) DESC, MIN(length(f.form)), e.id LIMIT ?",
+            (prefix, prefix + "\U0010ffff", limit),
+        ).fetchall()
+        return [_entry(*r) for r in rows]
+
+    def english(self, query: str, limit: int = 30) -> list[Entry]:
+        """Entries with an English gloss containing `query` as whole words.
+        A gloss that is exactly the query ("cat", "to eat") ranks first, then
+        one that starts with it; then common words, how early the sense comes
+        and how specific it is (食べる "to eat" before 喫する "to eat; to drink;
+        to smoke"). Katakana loanwords come after native words (家 before ハウス)."""
+        q = " ".join(query.lower().split())
+        if len(q) < 2:
+            return []
+        target = _bare_gloss(q)
+        word = re.compile(rf"(?<![\w-]){re.escape(q)}(?![\w-])", re.I)
+        like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        ranked = []
+        for eid, common, data in self._con.execute(
+                "SELECT id, common, data FROM entry WHERE data LIKE ? ESCAPE '\\'", (like,)):
+            if not word.search(data):
+                continue
+            entry = _entry(eid, common, data)
+            best = None
+            for si, sense in enumerate(entry.senses[:8]):
+                for g in sense.glosses:
+                    if not word.search(g):
+                        continue
+                    bare = _bare_gloss(g)
+                    score = 0 if bare == target else 1 if bare.startswith(target) else 2
+                    key = (score, min(si, 3), len(sense.glosses))
+                    best = key if best is None or key < best else best
+            if best is not None:
+                loanword = not entry.kanji and all(_KATAKANA_RE.fullmatch(k) for k in entry.kana)
+                ranked.append(((best[0], not entry.common, loanword, *best[1:], eid), entry))
+        ranked.sort(key=lambda x: x[0])
+        return [e for _, e in ranked[:limit]]
+
+
+def _entry(eid: int, common: int, data: str) -> Entry:
+    d = json.loads(data)
+    return Entry(id=eid, kanji=d["k"], kana=d["r"], common=bool(common),
+                 senses=[Sense(s["p"], s["g"], s["m"], s["i"]) for s in d["s"]])
+
+
+_KATAKANA_RE = re.compile("[゠-ヿ]+")
+_ASIDE_RE = re.compile(r"\s*\([^()]*\)")
+
+
+def _bare_gloss(gloss: str) -> str:
+    """"to eat (something)" -> "eat": a gloss without its "to " and asides,
+    which can nest: "dog (Canis (lupus) familiaris)"."""
+    g, prev = gloss, None
+    while g != prev:
+        prev, g = g, _ASIDE_RE.sub("", g)
+    g = g.strip().lower()
+    return g[3:] if g.startswith("to ") else g

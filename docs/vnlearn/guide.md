@@ -18,6 +18,10 @@ web page:
   name); in Vietnamese it gives the Hán Việt of Sino-Japanese words, links them
   to the Vietnamese word with the same root and warns about false friends
   (勉強 miễn cưỡng means "học").
+* **Dictionary page:** look up any word on demand, typed in Japanese, romaji
+  or English. Conjugated forms are taken back to the dictionary form
+  (食べさせられた → 食べる), a phrase is split into words, and longer words that
+  start with the query are listed too.
 * **Study tools:** mark known words, so unknown ones stay underlined; a
   vocabulary deck that keeps each word's sentence and translation; Anki export.
 * **Official translations:** for a game that ships one (Aokana, Senren＊Banka, Riddle Joker, Summer Pockets REFLECTION BLUE), its English
@@ -65,6 +69,19 @@ The page follows the game live. Click a word to see it in the dictionary panel.
 Keys: ← → move through history, E explain, F toggle furigana, T toggle the
 official translation, L back to live.
 Without the game, paste a line under "Paste a line manually".
+
+**Dictionary** (or `/` from anywhere) searches JMdict on demand:
+
+* Japanese as typed: 勉強, べんきょう, or a conjugated form like 食べた. Hiragana
+  also finds katakana words (げーむ → ゲーム).
+* Romaji without a Japanese keyboard: `taberu`, `kitte`, `tōkyō` or `toukyou`,
+  `ra-men`.
+* English: `eat` lists 食べる, 食う, 召し上がる… Words whose meaning is exactly
+  the query come first.
+
+Each result has **+ Deck** (the card gets no sentence). The word panel's
+**Dictionary** button opens the page on that word, and `#dict=<word>` links
+straight to a search. Recent searches stay in your browser.
 
 `python -m vnlearn --host 0.0.0.0` serves the page to other devices, e.g. a
 tablet next to your screen. Anyone on that network can then spend your AI

@@ -246,6 +246,13 @@ def create_app(settings: config.Settings | None = None, store: Store | None = No
     async def lookup(lemma: str = "", reading: str = "", surface: str = ""):
         return analyzer.lookup(lemma, reading, surface)
 
+    @app.get("/api/dict/search")
+    async def search(q: str = ""):
+        """The Dictionary page: Japanese, romaji or English."""
+        if not analyzer.dict:
+            raise HTTPException(503, "The dictionary isn't built yet: run `python -m vnlearn setup`.")
+        return {"query": q, "groups": analyzer.search(q[:100])}
+
     @app.post("/api/known")
     async def set_known(body: dict = Body(...)):
         lemmas = [str(l) for l in body.get("lemmas", []) if l]

@@ -12,6 +12,7 @@
   <div class="brand"><span class="logo">学</span> vnlearn</div>
   <nav class="tabs" role="tablist">
     <button class="tab active" data-tab="study">Study</button>
+    <button class="tab" data-tab="dict" title="Look up a word (/)">Dictionary</button>
     <button class="tab" data-tab="deck">Deck <span id="deck-count" class="count"></span></button>
     <button class="tab" data-tab="settings">Settings</button>
   </nav>
@@ -85,6 +86,20 @@
           <ol id="history" class="history"></ol>
         </article>
       </aside>
+    </div>
+  </section>
+
+  <!-- DICTIONARY ------------------------------------------------------------->
+  <section id="tab-dict" class="tab-page">
+    <div class="dict">
+      <form id="dict-form" class="dict-form" role="search">
+        <input id="dict-q" type="search" autocomplete="off" spellcheck="false" lang="ja"
+               placeholder="Japanese, romaji or English: 食べた, taberu, eat">
+      </form>
+      <div id="dict-recent" class="dict-recent"></div>
+      <div id="dict-results" aria-live="polite">
+        <p class="placeholder">Conjugated forms work too: 食べさせられた finds 食べる. Press / anywhere to search.</p>
+      </div>
     </div>
   </section>
 

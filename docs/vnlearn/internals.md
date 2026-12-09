@@ -11,6 +11,13 @@ vnhook.dll ──TCP──▶ feed.py ──▶ store.py (SQLite) ──▶ serv
   study-sized words (auxiliaries, て + helper verbs, noun compounds that JMdict
   lists), aligns furigana over the kanji only, and turns `base《reading》` into
   a ruby span.
+* The Dictionary page calls `Analyzer.search`. Japanese is looked up as
+  typed, then deinflected by MeCab (or split into words, for a phrase), then
+  as a prefix over the indexed spellings. English scans the glosses (about
+  50 ms over JMdict) and ranks an exact gloss ("to eat", ignoring asides)
+  first, then common words, earlier and narrower senses, and native words
+  before katakana loanwords. `romaji.py` turns Latin input into kana when it
+  reads as romaji, so `hate` finds both 憎む and 果て.
 * `hanviet.py` derives Sino-Vietnamese readings from KANJIDIC2's Vietnamese
   readings. A Japanese simplified kanji also gets the readings of its
   traditional form (会 → 會, 画 → 畫, 伝 → 傳), which are fuller and better ordered.
@@ -33,5 +40,5 @@ vnhook.dll ──TCP──▶ feed.py ──▶ store.py (SQLite) ──▶ serv
 * `llm/anthropic_api.py` uses the official SDK with `output_config.format`.
   `llm/openai_api.py` sends `response_format: json_schema`.
 
-Tests, from `learn/`: `.venv/Scripts/python.exe -m pytest` (80 tests: analysis, Hán Việt, storage, each
+Tests, from `learn/`: `.venv/Scripts/python.exe -m pytest` (86 tests: analysis, dictionary search, Hán Việt, storage, each
 backend against a fake, the HTTP API, the feed, game profiles).

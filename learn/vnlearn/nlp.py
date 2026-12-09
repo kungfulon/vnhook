@@ -9,11 +9,13 @@ of nouns that JMdict knows as one word (学童保育) are merged.
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 
 import fugashi
 
-from .dictionary import Dictionary
+from . import romaji
+from .dictionary import Dictionary, Entry
 
 KANJI = "㐀-䶿一-鿿豈-﫿々〆ヶ"  # incl. 々 〆 ヶ
 KANJI_RE = re.compile(f"[{KANJI}]")
@@ -60,6 +62,13 @@ STEM_LABELS = {"そう": "looks like / I hear", "みたい": "seems like", "よ�
 
 def kata_to_hira(s: str) -> str:
     return "".join(chr(ord(c) - 0x60) if "ァ" <= c <= "ヶ" else c for c in s)
+
+
+def hira_to_kata(s: str) -> str:
+    return "".join(chr(ord(c) + 0x60) if "ぁ" <= c <= "ゖ" else c for c in s)
+
+
+JAPANESE_RE = re.compile(f"[ぁ-ゟ゠-ヿ{KANJI}]")
 
 
 def has_kanji(s: str) -> bool:
@@ -266,10 +275,65 @@ class Analyzer:
                 continue
             entries = self.dict.lookup(form, reading or None, limit)
             if entries:
-                out = [e.to_json(self.dict.tags) for e in entries]
-                if self.hanviet:
-                    for e in out:
-                        e["hanviet"] = self.hanviet.word(e["kanji"][0], e["kana"][0] if e["kana"] else "") \
-                            if e["kanji"] else None
-                return out
+                return self._json(entries)
         return []
+
+    def _json(self, entries: list[Entry]) -> list[dict]:
+        out = [e.to_json(self.dict.tags) for e in entries]
+        for e in out:
+            e["hanviet"] = self.hanviet.word(e["kanji"][0], e["kana"][0] if e["kana"] else "") \
+                if self.hanviet and e["kanji"] else None
+        return out
+
+    def search(self, query: str) -> list[dict]:
+        """Dictionary search for the Dictionary page. Japanese is looked up as
+        typed, then as its dictionary form (食べさせられた -> 食べる) or, for a
+        phrase, word by word, then as the start of longer words. Latin text is
+        searched as English glosses and, if it reads as romaji, as kana.
+        Returns groups: [{"kind", "title", "entries"}], best first."""
+        q = unicodedata.normalize("NFKC", query).strip()
+        if not self.dict or not q:
+            return []
+        seen: set[int] = set()
+        groups: list[dict] = []
+
+        def add(kind: str, title: str, entries: list[Entry], **extra) -> None:
+            fresh = []
+            for e in entries:
+                if e.id not in seen:
+                    seen.add(e.id)
+                    fresh.append(e)
+            if fresh:
+                groups.append({"kind": kind, "title": title, "entries": self._json(fresh), **extra})
+
+        if JAPANESE_RE.search(q):
+            self._search_japanese(q, add)
+        else:
+            add("english", f"English “{q}”", self.dict.english(q))
+            kana = romaji.to_hiragana(q)
+            if kana:
+                self._search_japanese(kana, add, via=f"{q} → {kana}")
+        return groups
+
+    def _search_japanese(self, q: str, add, via: str = "") -> None:
+        exact = self.dict.lookup(q, kata_to_hira(q), limit=10)
+        kata = hira_to_kata(q)
+        if kata != q:
+            exact += self.dict.lookup(kata, None, limit=5)  # げーむ finds ゲーム
+        add("exact", via or q, exact)
+        if not exact and len(q) > 1:
+            words = [w for w in self.analyze(q)["words"] if w["pos_ja"] not in ("補助記号", "記号", "空白")]
+            if len(words) == 1:
+                w = words[0]
+                hits = self.dict.lookup(w["lemma"], w["lemma_reading"] or None, limit=5)
+                if not hits and w["surface"] != q:
+                    hits = self.dict.lookup(w["surface"], None, limit=5)
+                add("deinflected", f"{q} → {w['lemma']}", hits, conj=w["conj"])
+            else:
+                for w in words:
+                    if w["content"]:
+                        add("word", f"{w['surface']} → {w['lemma']}" if w["lemma"] != w["surface"] else w["surface"],
+                            self.dict.lookup(w["lemma"], w["lemma_reading"] or None, limit=3), conj=w["conj"])
+        add("prefix", f"Starting with {q}", self.dict.starting_with(q, limit=20))
+        if kata != q:
+            add("prefix", f"Starting with {kata}", self.dict.starting_with(kata, limit=10))

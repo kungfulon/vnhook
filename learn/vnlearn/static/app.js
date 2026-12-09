@@ -229,13 +229,14 @@ async function ask(question) {
 }
 
 // --- word inspector ----------------------------------------------------------------------
-function entryHTML(e) {
-  const forms = (e.kanji.length ? e.kanji.slice(0, 3).join("・") + "【" + e.kana.slice(0, 3).join("・") + "】"
-    : e.kana.slice(0, 3).join("・"));
-  const senses = e.senses.slice(0, 4).map((s) =>
+// The word panel shows the first few forms and senses; the Dictionary page all of them.
+function entryHTML(e, { forms: nForms = 3, senses: nSenses = 4, extra = "" } = {}) {
+  const forms = (e.kanji.length ? e.kanji.slice(0, nForms).join("・") + "【" + e.kana.slice(0, nForms).join("・") + "】"
+    : e.kana.slice(0, nForms).join("・"));
+  const senses = e.senses.slice(0, nSenses).map((s) =>
     `<li>${s.pos.length ? `<span class="pos">${esc(s.pos.join(", "))}</span><br>` : ""}${esc(s.glosses.join("; "))}` +
     (s.misc.length ? ` <span class="muted small">(${esc(s.misc.join(", "))})</span>` : "") + `</li>`).join("");
-  return `<div class="entry"><div class="forms">${esc(forms)}${e.common ? `<span class="common">common</span>` : ""}</div>` +
+  return `<div class="entry"><div class="forms">${esc(forms)}${e.common ? `<span class="common">common</span>` : ""}${extra}</div>` +
     hanvietHTML(e.hanviet) + `<ol>${senses}</ol></div>`;
 }
 
@@ -270,11 +271,13 @@ async function selectWord(i) {
       <button class="primary" id="wd-explain">Explain in context</button>
       <button class="ghost" id="wd-deck">+ Deck</button>
       <button class="ghost" id="wd-known">${w.known ? "✓ Known" : "Mark known"}</button>
+      <button class="ghost" id="wd-search" title="Search the Dictionary page for this word">Dictionary</button>
     </div>
     <div id="wd-dict"><span class="spinner"></span></div>
     <div id="wd-ai"></div>`;
   $("#wd-explain").onclick = () => explainWord(i);
   $("#wd-known").onclick = () => setKnown([w.lemma], !w.known);
+  $("#wd-search").onclick = () => openDict(w.lemma || w.surface);
   let entries = [];
   $("#wd-deck").onclick = () => addCard({
     word: w.lemma || w.surface, reading: w.lemma_reading || w.reading,
@@ -305,6 +308,70 @@ async function explainWord(i) {
   } catch (err) {
     box.innerHTML = `<div class="ai-word error">${esc(err.message)}</div>`;
   }
+}
+
+// --- dictionary page ------------------------------------------------------------------
+const MAX_RECENT = 12;
+let dictTimer, dictSeq = 0, dictHint = "";
+const dictEntries = [];  // entries on screen, by data-e index
+
+function recentSearches() {
+  try { return JSON.parse(recall("dictRecent", "[]")).filter((q) => typeof q === "string"); } catch { return []; }
+}
+
+function rememberSearch(q) {
+  q = q.trim();
+  if (!q) return;
+  store("dictRecent", JSON.stringify([q, ...recentSearches().filter((x) => x !== q)].slice(0, MAX_RECENT)));
+  renderRecent();
+}
+
+function renderRecent() {
+  const list = recentSearches();
+  $("#dict-recent").innerHTML = list.length ? `<span class="muted small">Recent</span>` +
+    list.map((q) => `<button type="button" class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join("") +
+    `<button type="button" class="link small" data-clear>Clear</button>` : "";
+}
+
+function dictGroupHTML(g) {
+  const chips = (g.conj || []).map((c) => `<span class="chip conj">${esc(c)}</span>`).join("");
+  const entries = g.entries.map((e) => {
+    const i = dictEntries.push(e) - 1;
+    return entryHTML(e, { forms: 8, senses: 99, extra: `<button class="add" data-e="${i}">+ Deck</button>` });
+  }).join("");
+  return `<section class="dict-group ${g.kind}"><div class="dict-title"><span class="jp">${esc(g.title)}</span>${chips}</div>${entries}</section>`;
+}
+
+async function dictSearch(q) {
+  clearTimeout(dictTimer);
+  q = q.trim();
+  try { history.replaceState(null, "", q ? `#dict=${encodeURIComponent(q)}` : location.pathname); } catch { /* file: */ }
+  const box = $("#dict-results"), seq = ++dictSeq;
+  if (!q) { box.innerHTML = dictHint; return; }
+  try {
+    const r = await api("GET", `/api/dict/search?${new URLSearchParams({ q })}`);
+    if (seq !== dictSeq) return;  // a newer search is on its way
+    dictEntries.length = 0;
+    box.innerHTML = r.groups.length ? r.groups.map(dictGroupHTML).join("")
+      : `<p class="muted">Nothing found for “${esc(q)}”.</p>`;
+  } catch (err) {
+    if (seq === dictSeq) box.innerHTML = `<p class="error">${esc(err.message)}</p>`;
+  }
+}
+
+function openDict(q) {
+  showTab("dict");
+  const input = $("#dict-q");
+  if (q != null) { input.value = q; dictSearch(q); rememberSearch(q); }
+  input.focus();
+  input.select();
+}
+
+function addDictCard(e, button) {
+  const meaning = e.senses.slice(0, 2).map((s) => s.glosses.slice(0, 3).join(", ")).join("; ");
+  api("POST", "/api/deck", { word: e.kanji[0] || e.kana[0], reading: e.kanji.length ? e.kana[0] || "" : "", meaning, sentence: "" })
+    .then(() => { button.textContent = "✓ Added"; button.classList.add("done"); loadDeck(); })
+    .catch((err) => toast(err.message, true));
 }
 
 // --- known words & deck ----------------------------------------------------------------
@@ -491,12 +558,31 @@ async function saveSettings(changes) {
 }
 
 // --- wiring ---------------------------------------------------------------------------------
+function showTab(name) {
+  $$(".tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === name));
+  $$(".tab-page").forEach((p) => p.classList.toggle("active", p.id === `tab-${name}`));
+  if (name === "deck") loadDeck();
+  if (name === "dict") $("#dict-q").focus();
+}
+
 function wire() {
-  $$(".tab").forEach((b) => (b.onclick = () => {
-    $$(".tab").forEach((t) => t.classList.toggle("active", t === b));
-    $$(".tab-page").forEach((p) => p.classList.toggle("active", p.id === `tab-${b.dataset.tab}`));
-    if (b.dataset.tab === "deck") loadDeck();
-  }));
+  $$(".tab").forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
+
+  const dq = $("#dict-q");
+  dictHint = $("#dict-results").innerHTML;
+  dq.oninput = () => { clearTimeout(dictTimer); dictTimer = setTimeout(() => dictSearch(dq.value), 250); };
+  $("#dict-form").onsubmit = (e) => { e.preventDefault(); dictSearch(dq.value); rememberSearch(dq.value); };
+  dq.onkeydown = (e) => { if (e.key === "Escape") { dq.value = ""; dictSearch(""); } };
+  $("#dict-recent").onclick = (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.dataset.clear != null) { store("dictRecent", "[]"); renderRecent(); }
+    else openDict(b.dataset.q);
+  };
+  $("#dict-results").onclick = (e) => {
+    const b = e.target.closest("button[data-e]");
+    if (b && !b.classList.contains("done")) { addDictCard(dictEntries[+b.dataset.e], b); rememberSearch(dq.value); }
+  };
 
   $("#line-text").onclick = (e) => {
     const el = e.target.closest(".w.c");
@@ -590,6 +676,7 @@ function wire() {
 
   document.addEventListener("keydown", (e) => {
     if (e.target.closest("input, textarea, select") || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.key === "/") { e.preventDefault(); openDict(); return; }
     if (!$("#tab-study").classList.contains("active")) return;
     if (e.key === "ArrowLeft") step(-1);
     else if (e.key === "ArrowRight") step(1);
@@ -611,6 +698,9 @@ async function init() {
   const lines = await api("GET", "/api/lines?limit=200");
   for (const l of lines) upsertLine(l);
   renderHistory();
+  renderRecent();
+  const dictLink = location.hash.match(/^#dict=(.+)$/);  // deep link: #dict=<query>
+  if (dictLink) { try { openDict(decodeURIComponent(dictLink[1])); } catch { /* bad escape */ } }
   const linked = +(location.hash.match(/^#line=(\d+)$/) || [])[1];  // deep link: #line=<id>
   if (S.lines.has(linked)) show(linked);
   else if (S.order.length) show(S.order[S.order.length - 1], { follow: true });

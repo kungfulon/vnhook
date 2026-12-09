@@ -228,3 +228,13 @@ def test_dictionary_api_includes_hanviet(env):
     entries = client.get("/api/dict", params={"lemma": "危険", "reading": "きけん"}).json()
     assert entries[0]["hanviet"]["text"] == "nguy hiểm"
     assert client.get("/api/settings").json()["show_hanviet"] is True
+
+
+@pytest.mark.skipif(not DB.exists(), reason="dictionary not built")
+def test_dictionary_search_api(env):
+    client, *_ = env
+    r = client.get("/api/dict/search", params={"q": "食べた"}).json()
+    assert r["query"] == "食べた"
+    assert r["groups"][0]["kind"] == "deinflected"
+    assert r["groups"][0]["entries"][0]["kana"][0] == "たべる"
+    assert "id=\"tab-dict\"" in client.get("/").text

@@ -80,3 +80,51 @@ def test_lookup_adds_hanviet_for_kanji_entries(analyzer):
     assert [c["kanji"] for c in entry["hanviet"]["chars"]] == ["説", "明"]
     kana_only = analyzer.lookup("ある", "ある")
     assert all(e["hanviet"] is None for e in kana_only if not e["kanji"])
+
+
+def test_romaji_to_hiragana():
+    from vnlearn.romaji import to_hiragana
+    assert to_hiragana("taberu") == "たべる"
+    assert to_hiragana("kitte") == "きって"
+    assert to_hiragana("matcha") == "まっちゃ"
+    assert to_hiragana("shinbun") == "しんぶん"
+    assert to_hiragana("onna") == "おんな"
+    assert to_hiragana("kan'i") == "かんい"
+    assert to_hiragana("hon") == "ほん"
+    assert to_hiragana("tōkyō") == "とうきょう"
+    assert to_hiragana("ra-men") == "らーめん"
+    assert to_hiragana("jisho") == to_hiragana("zisyo") == "じしょ"
+    assert to_hiragana("cat") is None  # not romaji: English only
+    assert to_hiragana("hello world") is None
+
+
+def _heads(group):
+    return [(e["kanji"] or e["kana"])[0] for e in group["entries"]]
+
+
+@pytest.mark.skipif(not DB.exists(), reason="dictionary not built")
+def test_search_deinflects_and_finds_longer_words(analyzer):
+    groups = analyzer.search("食べさせられた")
+    assert groups[0]["kind"] == "deinflected" and _heads(groups[0])[0] == "食べる"
+    assert groups[0]["conj"][0] == "causative"
+    groups = analyzer.search("勉強")
+    assert groups[0]["kind"] == "exact" and _heads(groups[0]) == ["勉強"]
+    assert groups[1]["kind"] == "prefix" and "勉強会" in _heads(groups[1])
+    assert analyzer.search("げーむ")[0]["entries"][0]["kana"][0] == "ゲーム"  # hiragana finds katakana
+    phrase = analyzer.search("猫が好き")
+    assert [g["kind"] for g in phrase[:2]] == ["word", "word"]
+    assert _heads(phrase[0])[0] == "猫" and _heads(phrase[1])[0] == "好き"
+
+
+@pytest.mark.skipif(not DB.exists(), reason="dictionary not built")
+def test_search_english_and_romaji(analyzer):
+    eng = analyzer.search("eat")
+    assert eng[0]["kind"] == "english" and _heads(eng[0])[0] == "食べる"
+    assert _heads(analyzer.search("dog")[0])[0] == "犬"  # gloss "dog (Canis (lupus) familiaris)"
+    assert _heads(analyzer.search("house")[0])[0] == "家"  # before the loanword ハウス
+    neko = analyzer.search("neko")
+    exact = next(g for g in neko if g["kind"] == "exact")
+    assert exact["title"] == "neko → ねこ" and _heads(exact)[0] == "猫"
+    ids = [e["id"] for g in neko for e in g["entries"]]
+    assert len(ids) == len(set(ids))  # each entry appears once
+    assert analyzer.search("zzqqxx") == [] and analyzer.search("  ") == []
