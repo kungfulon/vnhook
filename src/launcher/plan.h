@@ -61,6 +61,8 @@ struct Plan {
     std::string libre_script;  // libre_serve_script(), written here before it starts
 
     // vnlearn, when it is wanted and installed (it is optional: see learn_setup()).
+    // The launcher's LearnServer runs it (or keeps the one already running):
+    // it outlives the session.
     bool learn = false;
     int learn_port = 8765;
     std::string learn_profile;  // vnlearn's game profile to select, or ""
@@ -68,6 +70,11 @@ struct Plan {
 };
 
 Plan make_plan(const PlanInput& in);
+
+// The command that serves vnlearn on Settings' port, from its installation;
+// needs only in.settings, in.components and in.data_dir. False, with the
+// reason, when it isn't found or isn't installed.
+bool learn_command(const PlanInput& in, sys::Command& cmd, std::string& why);
 
 // --- Optional parts, installed only when the user chooses to ------------------
 // vnlearn (the study companion) and LibreTranslate (free machine translation)

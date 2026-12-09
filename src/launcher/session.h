@@ -1,10 +1,12 @@
 // A play session: carries out a Plan on its own thread. Starts the game
 // (through Steam, on its own, or through the injector), injects the hook,
-// then runs the translator and vnlearn until the game exits. Stopping it
-// stops those helpers; the game keeps running.
+// then runs the translator until the game exits. Stopping it stops the
+// translator; the game keeps running. vnlearn is the launcher's (LearnServer):
+// a session starts it if needed, and it stays when the session ends.
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <fstream>
 #include <memory>
@@ -43,12 +45,66 @@ private:
     std::ofstream file_;
 };
 
+// vnlearn as the launcher runs it: one server for as long as the launcher
+// runs, started on demand, when the launcher opens, or by a game, and left
+// running when the game closes, so its dictionary and the lines it kept stay
+// at hand. Its output goes to logs/vnlearn-<time>.log, and also to the
+// playing game's log. Safe to use from any thread.
+class LearnServer {
+public:
+    enum class State { Off, Starting, Running, External, Failed };
+
+    LearnServer(std::string data_dir);
+    ~LearnServer();  // stops it, as stop() does
+
+    // Starts `run` serving on `port` unless it runs or is starting already
+    // (then only the page opens, if asked). Returns at once. `open_page`
+    // opens the page in the browser once it answers.
+    void start(const sys::Command& run, int port, bool open_page);
+    // Waits up to `ms` for a start to finish (or `cancel`); true if it runs.
+    bool wait_ready(int ms, const std::atomic<bool>* cancel = nullptr);
+    void stop();  // a vnlearn that was running before (External) is left alone
+    // Notices that it exited on its own; call now and then, from one thread.
+    void poll();
+
+    State state() const { return state_.load(); }
+    bool running() const { return state() == State::Running || state() == State::External; }
+    bool busy() const { return state() == State::Starting; }
+    int port() const { return port_.load(); }
+    std::string url() const;
+    // Whether this run of the launcher opened the page already.
+    bool page_opened() const { return page_opened_.load(); }
+    void open_page();
+
+    // vnlearn's own settings API: selects the game's tutor profile ("" keeps
+    // vnlearn's choice) and the port of the hook it follows.
+    void select_game(const std::string& profile, int hook_port);
+    // The playing game's log, which gets vnlearn's lines too; null for none.
+    void set_mirror(std::shared_ptr<SessionLog> log);
+
+private:
+    void run_start(sys::Command run);
+    void add(LogSource source, const std::string& text, bool error = false);
+
+    std::string data_dir_;
+    SessionLog log_;
+    bool log_open_ = false;
+    std::mutex mu_;  // proc_, starter_, mirror_, log_open_
+    std::shared_ptr<SessionLog> mirror_;
+    std::unique_ptr<sys::Process> proc_;
+    std::thread starter_;
+    std::atomic<State> state_{State::Off};
+    std::atomic<int> port_{8765};
+    std::atomic<bool> open_when_ready_{false}, page_opened_{false}, cancel_{false};
+    std::chrono::steady_clock::time_point next_check_{};  // poll()'s, for an External one
+};
+
 class Session {
 public:
     enum class State { Starting, Running, Ended, Failed };
 
     Session(const Game& game, const Settings& settings, const Components& components, const std::string& data_dir,
-            std::shared_ptr<SessionLog> log);
+            std::shared_ptr<SessionLog> log, std::shared_ptr<LearnServer> learn);
     ~Session();  // stops the helpers, as stop() does
 
     // False (and nothing started) when the plan has errors; they are logged.
@@ -63,9 +119,7 @@ public:
     int64_t playing_since() const { return playing_since_.load(); }
     int64_t ended_at() const { return ended_at_.load(); }
     bool translator_running() const { return translator_on_.load(); }
-    bool learn_running() const { return learn_on_.load(); }
     bool libre_running() const { return libre_on_.load(); }
-    std::string learn_url() const;
     const Plan& plan() const { return plan_; }
 
 private:
@@ -74,7 +128,6 @@ private:
     void log(const std::string& text, bool error = false) { log_->add(LogSource::Launcher, text, error); }
     void start_learn();
     void start_libre();
-    void tell_learn();
     bool wait_or_stop(int ms);
 
     Game game_;
@@ -84,12 +137,13 @@ private:
     PlanInput input_;
     Plan plan_;
     std::shared_ptr<SessionLog> log_;
+    std::shared_ptr<LearnServer> learn_;
 
     std::thread worker_;
     std::atomic<bool> stop_{false};
     std::atomic<State> state_{State::Starting};
     std::atomic<int64_t> playing_since_{0}, ended_at_{0};
-    std::atomic<bool> translator_on_{false}, learn_on_{false}, libre_on_{false};
+    std::atomic<bool> translator_on_{false}, libre_on_{false};
     mutable std::mutex mu_;
     std::string status_;
 
@@ -97,7 +151,7 @@ private:
     std::atomic<bool> injected_{false};
     std::atomic<long> game_pid_{0};
 
-    std::unique_ptr<sys::Process> inject_, translate_, learn_, libre_;
+    std::unique_ptr<sys::Process> inject_, translate_, libre_;
 };
 
 const char* log_source_name(LogSource s);

@@ -114,8 +114,9 @@ void SessionLog::clear() {
 // --- session -------------------------------------------------------------------
 
 Session::Session(const Game& game, const Settings& settings, const Components& components, const std::string& data_dir,
-                 std::shared_ptr<SessionLog> log)
-    : game_(game), settings_(settings), components_(components), data_dir_(data_dir), log_(std::move(log)) {
+                 std::shared_ptr<SessionLog> log, std::shared_ptr<LearnServer> learn)
+    : game_(game), settings_(settings), components_(components), data_dir_(data_dir), log_(std::move(log)),
+      learn_(std::move(learn)) {
     input_.game = &game_;
     input_.settings = &settings_;
     input_.components = &components_;
@@ -157,10 +158,6 @@ void Session::set_status(const std::string& s) {
     status_ = s;
 }
 
-std::string Session::learn_url() const {
-    return "http://127.0.0.1:" + std::to_string(plan_.learn_port) + "/";
-}
-
 bool Session::wait_or_stop(int ms) {
     const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
     while (std::chrono::steady_clock::now() < end) {
@@ -170,57 +167,20 @@ bool Session::wait_or_stop(int ms) {
     return !stop_;
 }
 
-void Session::tell_learn() {
-    // vnlearn's own settings API: select the game's tutor profile and the hook's port.
-    JsonObjectWriter body;
-    if (!plan_.learn_profile.empty()) body.str("game_profile", plan_.learn_profile);
-    body.num("hook_port", plan_.hook_port);
-    HttpRequest req;
-    req.method = "PUT";
-    std::string err;
-    if (!parse_http_url(learn_url() + "api/settings", req.url, err)) return;
-    req.headers.emplace_back("Content-Type", "application/json");
-    req.body = body.text();
-    req.timeout_ms = 5000;
-    int status = 0;
-    std::string response;
-    bool ok = http_request(
-        req, status, [&](const char* d, size_t n) { response.append(d, n); }, [] { return false; }, err);
-    if (!ok || status != 200) {
-        log("could not select vnlearn's game profile: " + (ok ? "HTTP " + std::to_string(status) : err), true);
-    } else if (!plan_.learn_profile.empty()) {
-        log("vnlearn's tutor profile: " + plan_.learn_profile);
-    }
-}
-
 void Session::start_learn() {
-    if (port_open(plan_.learn_port)) {
-        log("vnlearn is already running at " + learn_url());
-        tell_learn();
-        if (settings_.learn_open) sys::open_url(learn_url());
-        return;
+    if (!learn_) return;
+    learn_->set_mirror(log_);
+    // The page opens once per launcher run: after that it is likely open already.
+    const bool open = settings_.learn_open && !learn_->page_opened();
+    if (learn_->running()) {
+        log("vnlearn is running at " + learn_->url() + "; it stays open when the game closes");
+        if (open) learn_->open_page();
+    } else {
+        learn_->start(plan_.learn_run, plan_.learn_port, open);
+        if (!learn_->wait_ready(25000, &stop_)) return;
+        log("vnlearn stays open when the game closes, until the launcher quits");
     }
-    log("> " + sys::describe(plan_.learn_run));
-    learn_ = std::make_unique<sys::Process>();
-    std::string err;
-    auto out = log_;
-    if (!learn_->start(plan_.learn_run, [out](const std::string& l) { out->add(LogSource::Learn, l); }, err)) {
-        log("vnlearn: " + err, true);
-        learn_.reset();
-        return;
-    }
-    for (int i = 0; i < 100 && learn_->running() && !stop_; ++i) {
-        if (port_open(plan_.learn_port)) break;
-        std::this_thread::sleep_for(std::chrono::milliseconds(200));
-    }
-    if (!learn_->running()) {
-        log("vnlearn stopped right away (exit code " + std::to_string(learn_->exit_code()) + ")", true);
-        learn_.reset();
-        return;
-    }
-    learn_on_ = true;
-    log("vnlearn at " + learn_url());
-    tell_learn();
+    learn_->select_game(plan_.learn_profile, plan_.hook_port);
 }
 
 void Session::start_libre() {
@@ -379,26 +339,200 @@ void Session::run() {
             libre_on_ = false;
             log("LibreTranslate stopped (exit code " + std::to_string(libre_->exit_code()) + ")", true);
         }
-        if (learn_ && learn_on_ && !learn_->running()) {
-            learn_on_ = false;
-            log("vnlearn stopped (exit code " + std::to_string(learn_->exit_code()) + ")", true);
-        }
         std::this_thread::sleep_for(std::chrono::milliseconds(250));
     }
 
     if (translate_) translate_->stop();
     if (libre_) libre_->stop();
-    if (learn_) learn_->stop();
     if (!game_closed) inject_->stop();
+    if (learn_) learn_->set_mirror(nullptr);
     translator_on_ = false;
-    learn_on_ = false;
     libre_on_ = false;
     log(game_closed ? "The game closed"
-                    : std::string("Stopped: the translator") + (plan_.libre ? ", LibreTranslate" : "") +
-                          " and vnlearn are closed, the game keeps running");
+                    : std::string("Stopped: the translator") + (plan_.libre ? " and LibreTranslate are" : " is") +
+                          " closed, the game keeps running");
     set_status(game_closed ? "The game closed" : "Stopped");
     ended_at_ = sys::unix_time();
     state_ = State::Ended;
+}
+
+// --- vnlearn --------------------------------------------------------------------
+
+LearnServer::LearnServer(std::string data_dir) : data_dir_(std::move(data_dir)) {}
+
+LearnServer::~LearnServer() {
+    stop();
+}
+
+std::string LearnServer::url() const {
+    return "http://127.0.0.1:" + std::to_string(port_.load()) + "/";
+}
+
+void LearnServer::add(LogSource source, const std::string& text, bool error) {
+    std::shared_ptr<SessionLog> mirror;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        if (!log_open_) {
+            log_open_ = true;
+            log_.open_file(fs::join(fs::join(data_dir_, "logs"), "vnlearn-" + stamp_now() + ".log"));
+        }
+        mirror = mirror_;
+    }
+    log_.add(source, text, error);
+    if (mirror) mirror->add(source, text, error);
+}
+
+void LearnServer::set_mirror(std::shared_ptr<SessionLog> log) {
+    std::lock_guard<std::mutex> lock(mu_);
+    mirror_ = std::move(log);
+}
+
+void LearnServer::open_page() {
+    page_opened_ = true;
+    sys::open_url(url());
+}
+
+void LearnServer::start(const sys::Command& run, int port, bool open_page) {
+    std::lock_guard<std::mutex> lock(mu_);
+    const State st = state_.load();
+    if (st == State::Starting) {
+        if (open_page) open_when_ready_ = true;
+        return;
+    }
+    if (st == State::Running || st == State::External) {
+        if (open_page) {
+            page_opened_ = true;
+            sys::open_url(url());
+        }
+        return;
+    }
+    if (starter_.joinable()) starter_.join();  // a start that finished (failed, or ended since)
+    proc_.reset();
+    state_ = State::Starting;
+    port_ = port;
+    open_when_ready_ = open_page;
+    cancel_ = false;
+    starter_ = std::thread([this, run] { run_start(run); });
+}
+
+void LearnServer::run_start(sys::Command run) {
+    const int port = port_.load();
+    if (port_open(port)) {
+        add(LogSource::Launcher, "vnlearn is already running at " + url() + " (started elsewhere)");
+        state_ = State::External;
+    } else {
+        add(LogSource::Launcher, "> " + sys::describe(run));
+        auto proc = std::make_unique<sys::Process>();
+        std::string err;
+        if (!proc->start(run, [this](const std::string& l) { add(LogSource::Learn, l); }, err)) {
+            add(LogSource::Launcher, "vnlearn: " + err, true);
+            state_ = State::Failed;
+            return;
+        }
+        sys::Process* p = proc.get();
+        {
+            std::lock_guard<std::mutex> lock(mu_);
+            proc_ = std::move(proc);
+        }
+        bool up = false;
+        for (int i = 0; i < 125 && p->running() && !cancel_; ++i) {
+            if ((up = port_open(port))) break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        }
+        if (cancel_) return;  // stop() takes it from here
+        if (!up) {
+            if (p->running()) {
+                add(LogSource::Launcher, "vnlearn didn't answer at " + url() + " within 25 seconds", true);
+                p->stop();
+            } else {
+                add(LogSource::Launcher, "vnlearn stopped right away (exit code " + std::to_string(p->exit_code()) + ")",
+                    true);
+            }
+            state_ = State::Failed;
+            return;
+        }
+        add(LogSource::Launcher, "vnlearn at " + url());
+        state_ = State::Running;
+    }
+    if (open_when_ready_) {
+        page_opened_ = true;
+        sys::open_url(url());
+    }
+}
+
+bool LearnServer::wait_ready(int ms, const std::atomic<bool>* cancel) {
+    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+    while (busy() && std::chrono::steady_clock::now() < end && !(cancel && cancel->load()))
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    return running();
+}
+
+void LearnServer::stop() {
+    cancel_ = true;
+    std::thread starter;
+    std::unique_ptr<sys::Process> proc;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        starter = std::move(starter_);
+    }
+    if (starter.joinable()) starter.join();
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        proc = std::move(proc_);
+    }
+    const bool was = state_.load() == State::Running || state_.load() == State::Starting;
+    if (proc) proc->stop();
+    if (was && proc) add(LogSource::Launcher, "vnlearn closed");
+    state_ = State::Off;
+    cancel_ = false;
+}
+
+void LearnServer::poll() {
+    const State st = state_.load();
+    if (st == State::External) {
+        // Someone else's vnlearn: gone once its port stops answering.
+        const auto now = std::chrono::steady_clock::now();
+        if (now < next_check_) return;
+        next_check_ = now + std::chrono::seconds(2);
+        if (!port_open(port_.load())) {
+            state_ = State::Off;
+            add(LogSource::Launcher, "vnlearn at " + url() + " is gone");
+        }
+        return;
+    }
+    if (st != State::Running) return;
+    int code = 0;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        if (!proc_ || proc_->running()) return;
+        code = proc_->exit_code();
+    }
+    state_ = State::Failed;
+    add(LogSource::Launcher, "vnlearn stopped (exit code " + std::to_string(code) + ")", true);
+}
+
+void LearnServer::select_game(const std::string& profile, int hook_port) {
+    // vnlearn's own settings API: select the game's tutor profile and the hook's port.
+    JsonObjectWriter body;
+    if (!profile.empty()) body.str("game_profile", profile);
+    body.num("hook_port", hook_port);
+    HttpRequest req;
+    req.method = "PUT";
+    std::string err;
+    if (!parse_http_url(url() + "api/settings", req.url, err)) return;
+    req.headers.emplace_back("Content-Type", "application/json");
+    req.body = body.text();
+    req.timeout_ms = 5000;
+    int status = 0;
+    std::string response;
+    bool ok = http_request(
+        req, status, [&](const char* d, size_t n) { response.append(d, n); }, [] { return false; }, err);
+    if (!ok || status != 200) {
+        add(LogSource::Launcher,
+            "could not select vnlearn's game profile: " + (ok ? "HTTP " + std::to_string(status) : err), true);
+    } else if (!profile.empty()) {
+        add(LogSource::Launcher, "vnlearn's tutor profile: " + profile);
+    }
 }
 
 } // namespace vnhook::launcher

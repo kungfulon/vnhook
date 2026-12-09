@@ -42,16 +42,42 @@ way.
 
 When the hook is in, the translator starts (unless the game has an official
 English or you turned it off), with LibreTranslate first when it translates
-with the one installed here, then vnlearn, once it is installed.
+with the one installed here, then vnlearn, once it is installed, unless it is
+running already. Then vnlearn switches to the game's tutor profile.
 
-**STOP** closes the translator, LibreTranslate and vnlearn; the game keeps running, so nothing
+**STOP** closes the translator and LibreTranslate; the game keeps running, so nothing
 unsaved is lost. Closing the game ends the session by itself. Quitting the
 launcher during a session asks first, then does the same as STOP. One game
 plays at a time.
 
+vnlearn isn't part of the session: once started, it keeps running after STOP
+or after the game closes, until you quit the launcher, so its Dictionary page
+and the game's lines stay at hand. See [vnlearn](#vnlearn) below.
+
 The **Log** tab shows what the launcher, the injector, the translator,
 LibreTranslate and vnlearn print, and is also written to `logs/session-<game>-<time>.log` in the
 data folder. If something doesn't start, the reason is there.
+
+## vnlearn
+
+vnlearn runs from when something starts it until the launcher quits. Any of
+these starts it:
+
+* **A game.** PLAY starts it if it isn't running yet (Settings > vnlearn >
+  *Start it with each game*, on by default; a game's vnlearn tab can say
+  otherwise). The first time in a launcher run, its page opens in the browser
+  (*Open its page*).
+* **The launcher opening**, with Settings > vnlearn > *Start it when the
+  launcher opens* (off by default). The page doesn't open then.
+* **You, at any time.** Click *vnlearn* in the status bar (● running,
+  ○ not), which also opens its page, or use *Start* in Settings > vnlearn or
+  on a game's vnlearn tab. Those two places show its address and have a *Stop*
+  button too.
+
+A vnlearn already running on its port (started by hand, say) is used as it
+is. The launcher doesn't close it.
+What vnlearn prints goes to `logs/vnlearn-<time>.log`, and also to the
+playing game's Log tab.
 
 ## Installing vnlearn
 
@@ -75,7 +101,7 @@ anywhere else. The dialog shows each step and what it prints, and the log goes
 to `logs/vnlearn-install-<time>.log`. It can be hidden while it works (a strip
 above the status bar keeps the progress) or stopped; installing again carries
 on from the step that didn't finish. Once it is done, vnlearn starts with each
-game.
+game, or from the status bar.
 
 Choosing to install it is remembered until it is done. Until then, a strip
 above the status bar says what it waits for (usually Python) on every page and
@@ -133,13 +159,14 @@ default is what the installed `vnhook.ini` or `vnhook-translate.ini` says.
   LibreTranslate), the game's [profile](translation.md) (glossary and prompt),
   and the server, model, key, reasoning effort, context and sampling for this
   game alone. Transcripts of each session go to `logs/`.
-* **vnlearn**: whether vnlearn starts, and the tutor profile it selects.
+* **vnlearn**: whether PLAY starts vnlearn, and the tutor profile it selects.
+  It also shows whether vnlearn is running, with *Start*/*Stop*.
 
 **Settings** (the gear) holds what all games share: where the hook, translator,
 profiles and vnlearn are (found by themselves; see below), the default
 translation engine, the language model's server, model and key,
-LibreTranslate's installation, server and port, vnlearn's port and whether it
-opens its page, whether it is installed, the Python to install vnlearn and
+LibreTranslate's installation, server and port, vnlearn's port, when it
+starts and whether it opens its page, whether it is installed, the Python to install vnlearn and
 LibreTranslate with, and on macOS and Linux the Wine program and prefix.
 *Check the server* lists the models the server offers, or checks that a
 LibreTranslate server translates Japanese to English.

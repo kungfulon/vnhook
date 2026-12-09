@@ -295,23 +295,14 @@ void plan_learn(const PlanInput& in, Plan& plan) {
     const Game& g = *in.game;
     const Settings& s = *in.settings;
     if (!learn_enabled(g, s)) return;
-    const PySetup ls = learn_setup(in);
-    if (!ls.found) {
-        plan.notes.push_back("no vnlearn: its folder wasn't found (set it in Settings)");
-        return;
-    }
-    // Installing it is the user's choice (Settings > vnlearn), never a side effect of playing.
-    if (!ls.installed) {
-        plan.notes.push_back("no vnlearn: it isn't installed (optional: Settings > vnlearn > Install vnlearn)");
+    std::string why;
+    if (!learn_command(in, plan.learn_run, why)) {
+        plan.notes.push_back("no vnlearn: " + why);
         return;
     }
     plan.learn = true;
     plan.learn_port = s.learn_port;
     plan.learn_profile = g.learn_profile;
-    plan.learn_run.argv = {ls.python, "-m", "vnlearn", "--port", std::to_string(s.learn_port)};
-    if (s.learn_open) plan.learn_run.argv.push_back("--open");
-    plan.learn_run.cwd = in.components->learn;
-    plan.learn_run.env = ls.env;
 }
 
 } // namespace
@@ -389,6 +380,25 @@ Plan make_plan(const PlanInput& in) {
     plan_translator(in, plan);
     plan_learn(in, plan);
     return plan;
+}
+
+bool learn_command(const PlanInput& in, sys::Command& cmd, std::string& why) {
+    const PySetup ls = learn_setup(in);
+    if (!ls.found) {
+        why = "its folder wasn't found (set it in Settings)";
+        return false;
+    }
+    // Installing it is the user's choice (Settings > vnlearn), never a side effect of playing.
+    if (!ls.installed) {
+        why = "it isn't installed (optional: Settings > vnlearn > Install vnlearn)";
+        return false;
+    }
+    // No --open: the launcher opens the page itself, when it should (LearnServer).
+    cmd = {};
+    cmd.argv = {ls.python, "-m", "vnlearn", "--port", std::to_string(in.settings->learn_port)};
+    cmd.cwd = in.components->learn;
+    cmd.env = ls.env;
+    return true;
 }
 
 sys::Command inject_command_for_pid(const PlanInput& in, const Plan& plan, int bits, long pid) {

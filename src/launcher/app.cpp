@@ -150,6 +150,8 @@ App::App(AppOptions o) : options_(std::move(o)) {
         x.install = std::make_unique<PyInstall>(e, lib_.settings, comps_, data_dir_);
         x.handled = false;
     }
+    learn_ = std::make_shared<LearnServer>(data_dir_);
+    if (lib_.settings.learn_at_launch) start_learn(false, true);
     if (!options_.play.empty()) {
         if (lib_.find(options_.play)) {
             selected_ = options_.play;
@@ -168,6 +170,7 @@ void App::shutdown() {
     for (ExtraState& x : extras_) x.install.reset();  // stops an installation
     if (save_due_ > 0) save_now();
     session_.reset();
+    if (learn_) learn_->stop();
     images_.clear();
 }
 
@@ -330,7 +333,7 @@ void App::play(const std::string& id) {
     if (!g) return;
     refresh_components();
     auto log = log_for(id);
-    session_ = std::make_unique<Session>(*g, lib_.settings, comps_, data_dir_, log);
+    session_ = std::make_unique<Session>(*g, lib_.settings, comps_, data_dir_, log, learn_);
     session_accounted_ = false;
     // A part the game would use and that isn't installed: it starts without it.
     auto missing = [&](Extra e, const char* without) {
@@ -353,6 +356,52 @@ void App::play(const std::string& id) {
         notify(session_->status(), true);
     }
     select_log_tab_ = true;
+}
+
+void App::start_learn(bool open_page, bool quiet) {
+    if (learn_->running() || learn_->busy()) {
+        if (open_page) learn_->open_page();
+        return;
+    }
+    refresh_components();
+    sys::Command cmd;
+    std::string why;
+    if (!learn_command(extras_input(), cmd, why)) {
+        if (!quiet) notify("vnlearn can't start: " + why, true);
+        return;
+    }
+    learn_->start(cmd, lib_.settings.learn_port, open_page);
+}
+
+void App::learn_controls(const char* id) {
+    ImGui::PushID(id);
+    switch (learn_->state()) {
+    case LearnServer::State::Starting:
+        ui::text_dim("Starting...");
+        break;
+    case LearnServer::State::Running:
+    case LearnServer::State::External:
+        ui::text_colored(color::kGood, "\xE2\x97\x8F");
+        ImGui::SameLine(0, em() * 0.3f);
+        if (ImGui::TextLink(learn_->url().c_str())) learn_->open_page();
+        if (learn_->state() == LearnServer::State::Running) {
+            ImGui::SameLine(0, em());
+            if (ImGui::SmallButton("Stop")) learn_->stop();
+            ImGui::SetItemTooltip("Closes vnlearn. Its history and deck are kept; it starts again with a game.");
+        } else {
+            ImGui::SameLine(0, em());
+            ui::text_dim("(started outside the launcher)");
+        }
+        break;
+    default:
+        ui::text_dim(learn_->state() == LearnServer::State::Failed ? "Stopped (see the log)" : "Not running");
+        ImGui::SameLine(0, em());
+        ImGui::BeginDisabled(!installed(Extra::Learn));
+        if (ImGui::SmallButton("Start")) start_learn(true);
+        ImGui::EndDisabled();
+        break;
+    }
+    ImGui::PopID();
 }
 
 void App::stop_playing() {
@@ -382,6 +431,7 @@ void App::poll_session() {
 void App::frame() {
     images_.update();
     poll_session();
+    learn_->poll();
     poll_installs();
     install_drawn_ = false;
     if (save_due_ > 0 && ImGui::GetTime() >= save_due_) save_now();
@@ -738,7 +788,7 @@ void App::draw_actions(Game& g) {
     if (active) {
         if (ui::colored_button("\xE2\x96\xA0  STOP", color::kStop, color::kStopHover, big)) stop_playing();
         if (ui::bold_font()) ImGui::PopFont();
-        ImGui::SetItemTooltip("Closes the translator and vnlearn; the game keeps running");
+        ImGui::SetItemTooltip("Closes the translator; the game and vnlearn keep running");
     } else {
         ImGui::BeginDisabled(other_active);
         if (ui::colored_button("\xE2\x96\xB6  PLAY", color::kPlay, color::kPlayHover, big)) play(g.id);
@@ -771,11 +821,11 @@ void App::draw_actions(Game& g) {
                                                            : "\xE2\x97\x8B LibreTranslate");
             }
             ImGui::SameLine();
-            ui::text_colored(session_->learn_running() ? color::kGood : color::kDim,
-                             session_->learn_running() ? "\xE2\x97\x8F vnlearn" : "\xE2\x97\x8B vnlearn");
-            if (session_->learn_running()) {
+            ui::text_colored(learn_->running() ? color::kGood : color::kDim,
+                             learn_->running() ? "\xE2\x97\x8F vnlearn" : "\xE2\x97\x8B vnlearn");
+            if (learn_->running()) {
                 ImGui::SameLine();
-                if (ImGui::TextLink("open")) sys::open_url(session_->learn_url());
+                if (ImGui::TextLink("open")) learn_->open_page();
             }
         }
     } else {
@@ -1342,11 +1392,9 @@ void App::draw_tab_learn(Game& g) {
                 ImGui::EndCombo();
             }
         }
-        ui::form_label("Page");
-        {
-            const std::string url = "http://127.0.0.1:" + std::to_string(lib_.settings.learn_port) + "/";
-            if (ImGui::TextLink(url.c_str())) sys::open_url(url);
-        }
+        ui::form_label("Now", "vnlearn keeps running after the game closes, until the launcher quits, so its "
+                              "dictionary and the lines it kept stay at hand.");
+        learn_controls("##tablearn");
         ui::form_label("Installed");
         if (!is_learn_dir(comps_.learn)) ui::text_colored(color::kWarn, "vnlearn wasn't found: set its folder in Settings.");
         else if (!installed(Extra::Learn)) ui::text_dim("No (optional)");
@@ -1471,8 +1519,22 @@ void App::draw_status_bar(float height) {
         (lib_.settings.engine == "libretranslate" || requested(Extra::Libre) || installing(Extra::Libre) ||
          installed(Extra::Libre)))
         extra_item(Extra::Libre, short_path(fs::join(data_dir_, "libretranslate")));
-    if (!is_learn_dir(comps_.learn)) item("vnlearn", false, "not found");
-    else extra_item(Extra::Learn, short_path(comps_.learn));
+    if (!is_learn_dir(comps_.learn)) {
+        item("vnlearn", false, "not found");
+    } else if (installed(Extra::Learn) && !installing(Extra::Learn)) {
+        // Running or not; a click opens its page, starting it first if needed.
+        const bool on = learn_->running();
+        ui::text_colored(on ? color::kGood : color::kDim, on ? "\xE2\x97\x8F" : "\xE2\x97\x8B");
+        ImGui::SameLine(0, em() * 0.3f);
+        ui::text_dim(learn_->busy() ? "vnlearn: starting" : "vnlearn");
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("%s", on ? ("Running at " + learn_->url() + ": click to open it").c_str()
+                                       : "Not running: click to start it and open its page");
+        if (ImGui::IsItemClicked()) start_learn(true);
+        ImGui::SameLine(0, em() * 1.1f);
+    } else {
+        extra_item(Extra::Learn, short_path(comps_.learn));
+    }
     item("Steam", !steam_root_.empty(), steam_root_.empty() ? std::string("not found") : steam_root_);
 
     if (session_ && session_->active()) {
@@ -1713,11 +1775,17 @@ void App::draw_settings() {
             ImGui::SameLine(0, em());
             if (ImGui::Button("Install vnlearn...")) open_installer(Extra::Learn);
         }
-        ui::form_label("Start it with each game", "Once it is installed. A game's vnlearn tab can say otherwise.");
+        ui::form_label("Now", "Once started, vnlearn runs until the launcher quits: closing or stopping a game "
+                              "leaves it open, with the game's lines and its dictionary.");
+        learn_controls("##setlearn");
         ImGui::BeginDisabled(!learn_ready);
+        ui::form_label("Start it with each game", "If it isn't running yet. A game's vnlearn tab can say otherwise.");
         changed |= ImGui::Checkbox("##learn", &s.learn);
+        ui::form_label("Start it when the launcher opens", "Without opening its page: click vnlearn in the status "
+                                                           "bar for that.");
+        changed |= ImGui::Checkbox("##learnlaunch", &s.learn_at_launch);
         ImGui::EndDisabled();
-        ui::form_label("Open its page");
+        ui::form_label("Open its page", "When a game starts vnlearn, once per launcher run.");
         changed |= ImGui::Checkbox("##open", &s.learn_open);
         ui::form_label("Port");
         if (ImGui::InputInt("##lport", &s.learn_port)) {
@@ -1998,7 +2066,8 @@ const ExtraText& extra_text(Extra e) {
         "vnlearn is optional. It follows the game in your browser: each line with furigana, a dictionary and an "
         "AI tutor that explains the grammar.",
         "about 360 MB", "dictionaries",
-        "vnlearn is installed. It starts with each game; a game's vnlearn tab can say otherwise."};
+        "vnlearn is installed. It starts with each game (or from the status bar) and stays open until the launcher "
+        "quits; a game's vnlearn tab can say otherwise."};
     static const ExtraText libre{
         "LibreTranslate translates on this computer: free, private, and offline once installed, with no GPU, "
         "account or key. It is rougher than a good language model (names come out literally, short spoken lines "

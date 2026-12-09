@@ -51,6 +51,11 @@ private:
     void add_game(Game g);
     void notify(const std::string& text, bool error = false);
 
+    // vnlearn, which runs for as long as the launcher does once something
+    // starts it (a game, the launcher opening, or the user).
+    void start_learn(bool open_page, bool quiet = false);
+    void learn_controls(const char* id);  // its state, with Start / Open / Stop
+
     // Sessions.
     void play(const std::string& id);
     void stop_playing();
@@ -104,6 +109,7 @@ private:
     double save_due_ = 0;
     bool quit_ = false;
 
+    std::shared_ptr<LearnServer> learn_;
     std::unique_ptr<Session> session_;
     bool session_accounted_ = true;  // its play time is in the library
     std::map<std::string, std::shared_ptr<SessionLog>> logs_;

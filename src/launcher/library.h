@@ -69,9 +69,10 @@ struct Settings {
     bool libre_requested = false;  // the user chose to install LibreTranslate and it isn't done yet
 
     bool learn = true;       // start vnlearn with each game (once it is installed)
+    bool learn_at_launch = false;  // start vnlearn when the launcher opens
     bool learn_requested = false;  // the user chose to install vnlearn and it isn't done yet
     int learn_port = 8765;
-    bool learn_open = true;  // open its page in the browser
+    bool learn_open = true;  // open its page when a game starts it (once per launcher run)
     std::string python;      // for installing vnlearn and LibreTranslate; "" finds one
 
     std::string wine, wineprefix;  // macOS, Linux

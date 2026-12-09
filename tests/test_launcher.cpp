@@ -213,6 +213,7 @@ TEST(library_roundtrip) {
     lib.settings.model = "gpt-5.4-mini";
     lib.settings.learn = false;
     lib.settings.learn_requested = true;
+    lib.settings.learn_at_launch = true;
     lib.settings.learn_port = 9000;
     lib.settings.engine = "libretranslate";
     lib.settings.libre_url = "http://192.168.1.20:5000";
@@ -246,7 +247,7 @@ TEST(library_roundtrip) {
     std::string err;
     CHECK(library_from_json(library_to_json(lib), back, err));
     CHECK(back.settings.model == "gpt-5.4-mini" && !back.settings.learn && back.settings.learn_port == 9000);
-    CHECK(back.settings.learn_requested);
+    CHECK(back.settings.learn_requested && back.settings.learn_at_launch);
     CHECK(back.settings.engine == "libretranslate" && back.settings.libre_url == "http://192.168.1.20:5000");
     CHECK(back.settings.libre_key == "secret" && back.settings.libre_port == 9001 && back.settings.libre_requested);
     CHECK(back.games.size() == 2);
@@ -393,7 +394,13 @@ TEST(plan_steam_game_attaches_once_its_window_shows) {
     i.install_learn(true);
     const Plan q = make_plan(i.input(g));
     CHECK(q.learn && q.learn_profile == "sprb" && q.learn_port == 8765);
-    CHECK(has(q.learn_run.argv, "--open"));
+    CHECK(!has(q.learn_run.argv, "--open"));  // the launcher opens the page itself (LearnServer)
+    // The same command without a game: vnlearn on demand, or when the launcher opens.
+    sys::Command on_demand;
+    std::string why;
+    PlanInput no_game = i.input(g);
+    no_game.game = nullptr;
+    CHECK(learn_command(no_game, on_demand, why) && on_demand.argv == q.learn_run.argv);
     CHECK((std::find(q.learn_run.env.begin(), q.learn_run.env.end(),
                      std::make_pair(std::string("VNLEARN_DATA"),
                                     fs::join(fs::join(fs::join(i.t.path, "data"), "vnlearn"), "data"))) !=
