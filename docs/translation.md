@@ -246,20 +246,34 @@ Measured on the free tier in December 2026:
 | gemini-3.5-flash-lite | `minimal` (its default), `low`; not `none` | 0.6–0.8 s |
 | gemini-3.6-flash | `none`, `minimal`, `low` | 14–60 s |
 | gemini-3.8-flash | `none`; not `minimal` | about 55 s, or HTTP 503 "high demand" |
+| gemma-4-31b-it | `minimal`; not `none` or `low` | median 22 s (3–70 s); 3 of 40 lines HTTP 503 |
 
 * Use **gemini-3.5-flash-lite** for playing. On 7 anemoi lines it followed the
   profile's format rules (`Nii-san`, `"..."`, `...`), and the first line took
   1.3 s including the two refused requests. The Flash models' wait came from the
   free tier: with effort `none` they used no thinking tokens and still took
   almost a minute.
+* **gemma-4-31b-it** translated 40 lines of anemoi's scene 4 about as well as
+  the local Shisa 14B, a little more naturally in places ("Right, I was told
+  to meet a girl around here...", "It's dangerous to stand there!"). It also
+  wrote the heroine's real name where Mugi misremembers it (ふさ……わ…… became
+  "Fusa... ba..."), and one line came back cut off. At a median 22 s a line it
+  is too slow to play with on the free tier. It refuses `none` with "Thinking
+  budget is not supported for this model" and `low` with "Thinking level is not
+  supported for this model"; `minimal` turns its thinking off. Left thinking,
+  it writes the thinking into the answer as `<thought>...</thought>`, which is
+  removed with `<think>` blocks.
 * Thinking counts against `max_tokens`. With 40 tokens and effort `high`, the
   reply was empty (`finish_reason: length`); a Flash model's default thinking
   took about 380 tokens on one line. So for a `gemini` model, as for OpenAI's
   reasoning models, `reasoning_budget` is added when the effort isn't
   `none`/`minimal`.
-* The free tier limits requests per minute and per day, per Google Cloud
-  project. Cached lines cost nothing. Google may use free-tier prompts and
-  answers to improve its products; the paid tier's aren't used.
+* The free tier limits requests per minute and per day, for each model and
+  Google Cloud project. gemini-3.5-flash-lite allows 15 a minute: 40 lines
+  sent back to back got HTTP 429 ("Quota exceeded ... Please retry in 9.9s")
+  from the 19th on. Reading at a normal pace stays under it; cached lines
+  cost nothing. Google may use free-tier prompts and answers to improve its
+  products; the paid tier's aren't used.
 * `gemini-2.5-flash` and `gemini-2.5-pro` answer new keys with HTTP 404.
 * The model list names models `models/gemini-...`. The translator and launcher
   drop the `models/`; both forms work in requests.

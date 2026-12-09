@@ -214,12 +214,16 @@ bool adapt_field(Compat& c, const LlmSettings& s, const Json& error, const std::
 
 // Gemini refuses a reasoning_effort its model doesn't take without naming the
 // field or the values it does take: "Thinking level MINIMAL is not supported
-// for this model.", or, for "none" on a model that always thinks, only
+// for this model.", or for gemma-4-31b-it "Thinking budget is not supported
+// for this model." ("none") and "Thinking level is not supported for this
+// model." ("low"), or, for "none" on a model that always thinks, only
 // "Request contains an invalid argument.".
 bool effort_value_rejected(const Json& error, const std::string& effort) {
     if (effort.empty()) return false;
     const std::string msg = error.get_string("message");
-    if (msg.find("hinking level") != std::string::npos && msg.find("not supported") != std::string::npos) return true;
+    if ((msg.find("hinking level") != std::string::npos || msg.find("hinking budget") != std::string::npos) &&
+        msg.find("not supported") != std::string::npos)
+        return true;
     return effort == "none" && msg == "Request contains an invalid argument.";
 }
 

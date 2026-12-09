@@ -2,11 +2,15 @@
 LM Studio, llama.cpp, Ollama, vLLM, Google's Gemini API ..."""
 from __future__ import annotations
 
+import re
 import time
 
 import httpx
 
 from . import LLMError, LLMResult, parse_json
+
+# A reasoning block, or an unterminated one to the end.
+_REASONING = re.compile(r"<(think|thought)>.*?(?:</\1>|\Z)", re.S)
 
 
 def _error_message(resp: httpx.Response) -> str:
@@ -55,17 +59,18 @@ class OpenAICompatible:
         if resp.status_code != 200:
             msg = _error_message(resp)
             # Gemini refuses an effort its model doesn't take as "Thinking level
-            # X is not supported", or, for "none", with no detail at all.
-            if self.effort and ("hinking level" in msg or msg == "Request contains an invalid argument."):
+            # X is not supported", "Thinking budget is not supported" (Gemma 4),
+            # or, for "none", with no detail at all.
+            if self.effort and ("hinking level" in msg or "hinking budget" in msg
+                                or msg == "Request contains an invalid argument."):
                 msg += f" (this model may not take reasoning effort {self.effort!r})"
             raise LLMError(f"HTTP {resp.status_code}: {msg}")
         try:
             text = resp.json()["choices"][0]["message"]["content"] or ""
         except (ValueError, KeyError, IndexError):
             raise LLMError("unexpected response from the server") from None
-        # Strip reasoning blocks some local models emit.
-        while "<think>" in text:
-            s, e = text.find("<think>"), text.find("</think>")
-            text = text[:s] + (text[e + 8:] if e >= 0 else "")
+        # Strip reasoning in the answer: <think> (some local models), <thought>
+        # (Gemma 4 on the Gemini API).
+        text = _REASONING.sub("", text)
         value = parse_json(text) if schema else text.strip()
         return LLMResult(value, f"{self.label} · {time.monotonic() - start:.1f} s")

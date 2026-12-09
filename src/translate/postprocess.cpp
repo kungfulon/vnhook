@@ -107,9 +107,14 @@ bool is_word_char(char32_t c) {
 
 std::string clean_translation(const std::string& raw, const std::string& speaker_en, bool single_paragraph) {
     std::string s = raw;
-    for (size_t p; (p = s.find("<think>")) != std::string::npos;) {
-        size_t e = s.find("</think>", p);
-        s.erase(p, e == std::string::npos ? std::string::npos : e + 8 - p);
+    // Reasoning in the answer: <think> (Qwen3 and others), <thought> (Gemma 4
+    // on the Gemini API, when it thinks).
+    for (const char* tag : {"think", "thought"}) {
+        const std::string open = std::string("<") + tag + ">", close = std::string("</") + tag + ">";
+        for (size_t p; (p = s.find(open)) != std::string::npos;) {
+            size_t e = s.find(close, p);
+            s.erase(p, e == std::string::npos ? std::string::npos : e + close.size() - p);
+        }
     }
     s = trim(s);
     // An echoed speaker tag such as 【Rikka】 or 【六花】.

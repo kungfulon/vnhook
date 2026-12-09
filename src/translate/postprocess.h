@@ -7,7 +7,7 @@
 
 namespace vnhook {
 
-// Strips <think> blocks, an echoed 【speaker】 tag or "Name:" prefix, and
+// Strips <think> and <thought> blocks, an echoed 【speaker】 tag or "Name:" prefix, and
 // anything after the first blank line when `single_paragraph` is set, and
 // trailing asides such as ` (or "Okay.")` or ` (Note: ...)`.
 std::string clean_translation(const std::string& raw, const std::string& speaker_en, bool single_paragraph);

@@ -25,6 +25,10 @@ std::string temp_file(const char* name) {
 TEST(clean_translation_strips_wrapping) {
     CHECK(clean_translation("<think>hmm</think>\n\"Hi.\"", "", true) == "\"Hi.\"");
     CHECK(clean_translation("<think>unterminated", "", true).empty());
+    // Gemma 4 on the Gemini API, thinking.
+    CHECK(clean_translation("<thought>*   Input: ...\n    *   Literal: \"Shall I...\"</thought>I guess I'll go.", "",
+                            true) == "I guess I'll go.");
+    CHECK(clean_translation("<thought>*   Input: \xE3\x80\x90Narration", "", true).empty());
     CHECK(clean_translation("\xE3\x80\x90Rikka\xE3\x80\x91\"Good morning.\"", "Rikka", true) == "\"Good morning.\"");
     CHECK(clean_translation("Rikka: \"Good morning.\"", "Rikka", true) == "\"Good morning.\"");
     CHECK(clean_translation("Line one\nstill one\n\nNote: blah", "", true) == "Line one still one");
@@ -451,6 +455,28 @@ TEST(llm_chat_gemini_thinking_levels) {
     // Gemini's thinking counts against max_tokens: room for it from "low" up.
     CHECK(has(srv.bodies[2], "\"reasoning_effort\":\"low\"") && has(srv.bodies[2], "\"max_tokens\":1400"));
     CHECK(has(srv.bodies[3], "\"reasoning_effort\":\"medium\"") && has(srv.bodies[3], "\"max_tokens\":1400"));
+}
+
+// Gemma 4 on the Gemini API words it differently: "none" is a thinking budget
+// it doesn't take, "minimal" turns its thinking off.
+TEST(llm_chat_gemma_thinking_budget) {
+    CHECK(net::startup());
+    llm_reset_adjustments();
+    ScriptedServer srv;
+    const uint16_t port = 47190;
+    CHECK(srv.start(port, {gemini_400("Thinking budget is not supported for this model."), http_sse("ok")}));
+    LlmSettings s;
+    s.api_base = "http://127.0.0.1:" + std::to_string(port) + "/v1";
+    s.model = "gemma-4-31b-it";
+    s.top_k = 0;
+    s.reasoning_effort = "none";
+    std::string out, err;
+    LlmStats st;
+    CHECK(llm_chat(s, {{"user", "hi"}}, nullptr, nullptr, out, err, &st));
+    srv.stop();
+    CHECK(st.adjustments == "reasoning_effort -> minimal");
+    CHECK(srv.bodies.size() == 2);
+    if (srv.bodies.size() == 2) CHECK(has(srv.bodies[1], "\"reasoning_effort\":\"minimal\""));
 }
 
 // Gemini's model list ("models/..." ids), its wrapped key error, and which

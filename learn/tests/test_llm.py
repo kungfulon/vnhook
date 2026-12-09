@@ -122,7 +122,9 @@ def _gemini_error(message):
 def test_gemini_errors_are_read(monkeypatch):
     real = httpx.AsyncClient
     replies = [_gemini_error("Please pass a valid API key"), _gemini_error("Request contains an invalid argument."),
-               _gemini_error("Thinking level MINIMAL is not supported for this model. Please retry with other thinking level.")]
+               _gemini_error("Thinking level MINIMAL is not supported for this model. Please retry with other thinking level."),
+               _gemini_error("Thinking budget is not supported for this model."),
+               httpx.Response(200, json={"choices": [{"message": {"content": "<thought>*  Input: 猫\n*  ...</thought>cat"}}]})]
     monkeypatch.setattr(httpx, "AsyncClient",
                         lambda **kw: real(transport=httpx.MockTransport(lambda r: replies.pop(0)), **kw))
     with pytest.raises(LLMError, match="^HTTP 400: Please pass a valid API key$"):
@@ -131,6 +133,10 @@ def test_gemini_errors_are_read(monkeypatch):
         asyncio.run(OpenAICompatible("http://x/v1", "m", "", 30, "none").complete("s", "p"))
     with pytest.raises(LLMError, match="MINIMAL is not supported.*may not take reasoning effort 'minimal'"):
         asyncio.run(OpenAICompatible("http://x/v1", "m", "", 30, "minimal").complete("s", "p"))
+    # Gemma 4: "none" is a thinking budget it doesn't take; its thinking comes in <thought>.
+    with pytest.raises(LLMError, match="budget is not supported.*may not take reasoning effort 'none'"):
+        asyncio.run(OpenAICompatible("http://x/v1", "gemma-4-31b-it", "", 30, "none").complete("s", "p"))
+    assert asyncio.run(OpenAICompatible("http://x/v1", "gemma-4-31b-it", "", 30).complete("s", "p")).value == "cat"
 
 
 def test_gemini_backend_and_keys(monkeypatch, tmp_path):
