@@ -27,6 +27,10 @@ def test_builtin_profiles_name_the_cast_with_readings():
     assert sprb["title"].startswith("Summer Pockets REFLECTION BLUE")
     for name in ("鷹原 羽依里 (たかはら はいり", "鳴瀬 しろは (なるせ しろは", "空門 蒼", "久島 鴎", "紬・ヴェンダース", "加藤 うみ"):
         assert name in sprb["notes"]
+    koikake = profiles["koikake"]
+    assert koikake["title"].startswith("Koi x Shin Ai Kanojo")
+    for name in ("國見 洸太郎 (くにみ こうたろう", "姫野 星奏 (ひめの せな", "新堂 彩音", "小鞠 ゆい", "四條 凛香", "小鞠 愛美 (こまり あゆみ"):
+        assert name in koikake["notes"]
 
 
 def test_selected_profile_or_custom_fields_reach_the_tutor(tmp_path, monkeypatch):

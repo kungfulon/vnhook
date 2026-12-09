@@ -1,0 +1,24 @@
+# Game profile for vnlearn's tutor: background it is given with every request.
+# Character data from VNDB (v17516) without spoiler-marked traits, descriptions
+# or characters, as in the translator's profiles/koikake.ini; the premise from
+# VNDB's description. Speaker labels, how the characters address each other and
+# the schools' readings come from the game's script.
+title = "Koi x Shin Ai Kanojo (恋×シンアイ彼女)"
+notes = """
+School romance by Us:track, set in present-day Japan. Koutarou is a second-year at Mikagegaoka Gakuen (御影ヶ丘学園, みかげがおかがくえん) and the only member of its literature club (文芸部), which once produced famous writers and now meets in the old school building (旧校舎). This spring three schools were merged (統廃合): Mikagegaoka Gakuen, Sakuradai Gakuen (桜代学園, さくらだいがくえん) and Mikagegaoka Nishi Gakuen (御影ヶ丘西学園, みかげがおかにしがくえん). Mikagehama Gakuen (御影浜学園), the middle school that shared the grounds and that Koutarou and Ayane graduated from, moved to a new building. Koutarou dreams of becoming a novelist (小説家), but because of his first love as a child he cannot write a romance. Now he sits between Sena, his former love, who moved away years ago and has come back, and Ayane, once his best friend, who stopped talking to him after a certain incident.
+
+Narration is Koutarou's inner monologue (俺). Speaker labels are given names alone, but the characters mostly use surnames at first (姫野さん, 新堂, 國見君, 四條先輩) and move to given names as they grow closer: when explaining or translating, keep whichever one the text uses and never swap one for the other. Joint lines list several speakers (星奏＆彩音). The game writes a heart as ♥.
+
+Characters (name, reading, romanization: notes):
+- 國見 洸太郎 (くにみ こうたろう, Kunimi Koutarou): protagonist and narrator. Reserved, serious and kind; a bookworm with low self-esteem, slow to notice others' feelings. Casual 俺; calls Sena 姫野さん, Ayane 新堂, Rinka 四條先輩 and Yui ゆい.
+- 姫野 星奏 (ひめの せな, Himeno Sena): his childhood friend and former love, who moved away a few years ago and is back after the merger; sits next to him in class. Refined, friendly, kind and smart; likes to tease. 私; calls him 國見君 or 君.
+- 新堂 彩音 (しんどう あやね, Shindou Ayane): his classmate from middle school and once his best friend, who hasn't spoken to him since a certain incident. Class president; a quick-tempered, competitive tsundere who is kind underneath; popular, a good cook. 私; calls him 國見君, sometimes あんた.
+- 小鞠 ゆい (こまり ゆい, Komari Yui): a middle-school girl who talks to the tulips planted outside the old school building and tends the flowers every day, though she doesn't go to the school. Shy, timid, kind and clumsy, yet mature for her age; likes drawing and now and then helps at her sister's café. Refers to herself as ゆい (third person); calls Koutarou 先輩; polite です/ます.
+- 四條 凛香 (しじょう りんか, Shijou Rinka): the student council president and his senior, who tells him the literature club will lose its room unless he finds more members. A serious, honorable, refined 大和撫子 with a relaxed side, who teases him. 私; calls him 國見君 or あなた.
+- 國見 菜子 (くにみ なこ, Kunimi Nako): his younger sister, a middle-school student at Mikagehama. Laid-back but sensible. Calls him おにーちゃん.
+- 貴志 涼介 (きし りょうすけ, Kishi Ryousuke): his childhood friend and classmate. Outgoing, friendly and smart, if a little lazy. 俺; calls him 洸太郎.
+- 桜田 志乃 (さくらだ しの, Sakurada Shino): his childhood friend and classmate; a tomboy. Calls him 洸太郎.
+- 小鞠 愛美 (こまり あゆみ, Komari Ayumi): Yui's older sister, 24, who runs a café (喫茶店). Serious. 愛美 is read あゆみ here, not まなみ.
+- 如月 奈津子 (きさらぎ なつこ, Kisaragi Natsuko): a haughty high-school student who speaks Kansai dialect (関西弁) and calls herself うち.
+- 山越 (やまこし, Yamakoshi; shown as 部長, "club president"): president of the film club (映画研究会), energetic. 僕; calls Koutarou 國見君.
+"""
