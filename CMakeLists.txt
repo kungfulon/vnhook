@@ -242,6 +242,7 @@ if(VNHOOK_BUILD_LAUNCHER)
   add_executable(vnhook-launcher
     src/launcher/app.cpp
     src/launcher/images.cpp
+    src/launcher/learn_install.cpp
     src/launcher/session.cpp
     src/launcher/widgets.cpp)
   target_compile_definitions(vnhook-launcher PRIVATE

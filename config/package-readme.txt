@@ -17,11 +17,14 @@ Translation
   OpenAI-compatible API: set its server, model and key in Settings, or in
   vnhook-translate.ini next to the launcher.
 
-vnlearn
-  vnlearn needs Python 3.11 or newer (https://www.python.org/downloads/, or
-  "winget install Python.Python.3.12"). The first game started with vnlearn
-  sets up its Python packages and downloads its dictionaries (about 13 MB);
-  this takes a few minutes, once.
+vnlearn (optional)
+  vnlearn follows the game in your browser with furigana, a dictionary and an
+  AI tutor. It isn't installed until you ask: "Install vnlearn..." in Settings,
+  on a game's vnlearn tab or on the welcome page. It needs Python 3.11 or newer
+  (https://www.python.org/downloads/ -- on Windows, tick "Add python.exe to
+  PATH" -- or "winget install Python.Python.3.13"), or uv, and about 360 MB
+  for its packages and dictionaries, which go in the data folder below. Until
+  it is installed, games play without it.
 
 Where things are
   Your library, logs, translation caches and vnlearn's data:

@@ -41,11 +41,7 @@ language other than Japanese: its page warns if it is set to start any other
 way.
 
 When the hook is in, the translator starts (unless the game has an official
-English or you turned it off), then vnlearn. The first time vnlearn starts,
-the launcher makes its Python environment (with [uv](https://docs.astral.sh/uv/)
-when it is installed, otherwise `python -m venv`), installs its packages and
-downloads its dictionaries; this needs Python 3.11 or newer and takes a minute
-or two, once.
+English or you turned it off), then vnlearn, once it is installed.
 
 **STOP** closes the translator and vnlearn; the game keeps running, so nothing
 unsaved is lost. Closing the game ends the session by itself. Quitting the
@@ -55,6 +51,39 @@ plays at a time.
 The **Log** tab shows what the launcher, the injector, the translator and
 vnlearn print, and is also written to `logs/session-<game>-<time>.log` in the
 data folder. If something doesn't start, the reason is there.
+
+## Installing vnlearn
+
+vnlearn is optional, and PLAY never installs it. To install it, use **Install
+vnlearn...** in Settings > vnlearn, on a game's vnlearn tab, on the welcome
+page, or by clicking *vnlearn* in the status bar. The dialog first looks for
+Python 3.11 or newer: the one set in Settings, otherwise `python`, `py -3` or
+`python3` from the PATH (`python3.15` to `python3.11`, `python3` and `python`
+on macOS and Linux). [uv](https://docs.astral.sh/uv/), when it is installed,
+does the work with that Python, or downloads one itself when there is none, so
+uv alone is enough. If neither is there, it says so,
+with how to get one: python.org (on Windows, tick *Add python.exe to PATH*),
+`winget install Python.Python.3.13`, `brew install python@3.13`, or your
+distribution's `python3` with its venv module. *Check again* looks once more,
+and *Choose a Python...* takes one that isn't on the PATH.
+
+Installing makes vnlearn's Python environment (`uv venv`, otherwise
+`python -m venv`), installs its packages and downloads its dictionaries: about
+360 MB in the data folder, and a few minutes, once. Nothing is installed
+anywhere else. The dialog shows each step and what it prints, and the log goes
+to `logs/vnlearn-install-<time>.log`. It can be hidden while it works (a strip
+above the status bar keeps the progress) or stopped; installing again carries
+on from the step that didn't finish. Once it is done, vnlearn starts with each
+game.
+
+Choosing to install it is remembered until it is done. Until then, a strip
+above the status bar says what it waits for (usually Python) on every page and
+after each restart, and PLAY notes that the game starts without vnlearn. *Not
+now* hides the strip until the launcher starts again; *Don't install it* drops
+the choice (vnlearn can still be installed later from Settings).
+
+From a source checkout, a `learn/.venv` set up by hand is used as it is, with
+`learn/data`; installing then only adds what is missing there.
 
 ## A game's settings
 
@@ -79,7 +108,8 @@ default is what the installed `vnhook.ini` or `vnhook-translate.ini` says.
 **Settings** (the gear) holds what all games share: where the hook, translator,
 profiles and vnlearn are (found by themselves; see below), the default
 translation server, model and key, vnlearn's port and whether it opens its
-page, the Python to use, and on macOS and Linux the Wine program and prefix.
+page, whether it is installed, the Python to install it with, and on macOS
+and Linux the Wine program and prefix.
 *Check the server* lists the models the server offers.
 
 ## Where things are
@@ -142,5 +172,5 @@ builds both trees (configuring `build` and `build64` if needed) and installs
 them into `dist\vnhook-<version>-windows` and a `.zip` of it: the 64-bit
 launcher and translator, the hook for both bitnesses in `x86\` and `x64\`, the
 profiles, vnlearn's sources, a `README.txt` and the licenses. Nothing else is
-needed on the player's computer but Python, for vnlearn. `cmake --install` does
+needed on the player's computer; vnlearn, which is optional, needs Python. `cmake --install` does
 the same by hand (the 32-bit tree with `--component hook`).

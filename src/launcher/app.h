@@ -10,6 +10,7 @@
 
 #include "components.h"
 #include "images.h"
+#include "learn_install.h"
 #include "library.h"
 #include "session.h"
 #include "steam.h"
@@ -31,7 +32,7 @@ public:
 
     void frame();
     // The window's close button: true to close now, false while asking first
-    // (a game is being played).
+    // (a game is being played, or vnlearn is being installed).
     bool request_close();
     bool should_quit() const { return quit_; }
     // Before the renderer goes away.
@@ -55,6 +56,15 @@ private:
     void stop_playing();
     void poll_session();
     std::shared_ptr<SessionLog> log_for(const std::string& id);
+
+    // vnlearn, which is optional: installed only when the user chooses to.
+    bool learn_installed();  // checked once a second
+    void open_learn_installer();  // the user chose to install it
+    void poll_learn_install();
+    bool learn_nag_visible();
+    void draw_learn_nag(float height);
+    void draw_learn_install();
+    void learn_install_offer();  // "isn't installed" and an Install button
 
     // Views.
     void draw_sidebar(float width, float height);
@@ -106,6 +116,18 @@ private:
     std::vector<bool> steam_pick_;
     bool steam_only_supported_ = true;
     std::string local_path_;
+
+    // vnlearn's installation.
+    bool learn_installed_ = false;
+    double learn_checked_ = -10;
+    std::unique_ptr<LearnInstall> learn_install_;
+    bool learn_install_handled_ = true;  // its end was taken into the settings
+    bool open_learn_install_ = false;
+    bool learn_install_drawn_ = false;  // this frame (inside Settings or not)
+    bool learn_nag_hidden_ = false;
+    float learn_nag_h_ = 0.0f;  // the reminder strip's height this frame: notices sit above it     // "Not now", for this run
+    std::vector<LogLine> install_lines_;
+    size_t install_seen_ = 0;
 
     // Translation server check (Settings and the Translation tab).
     struct ServerCheck;

@@ -20,8 +20,8 @@ struct PlanInput {
     std::string data_dir;   // library.json's folder: settings files, logs, caches, vnlearn
     std::string timestamp;  // for transcript names, e.g. "20261209-153000"
     bool windows = sys::kWindows;
-    // For vnlearn's first-time setup: the uv program, and a Python 3 to run
-    // (its command, e.g. {"py", "-3"}); either may be missing.
+    // For installing vnlearn (learn_setup): the uv program, and a Python
+    // 3.11+ to run (its command, e.g. {"py", "-3"}); either may be missing.
     std::string uv;
     std::vector<std::string> python;
 };
@@ -51,15 +51,49 @@ struct Plan {
     sys::Command translate;
     std::string transcript;
 
+    // vnlearn, when it is wanted and installed (it is optional: see learn_setup()).
     bool learn = false;
     int learn_port = 8765;
-    std::string learn_profile;            // vnlearn's game profile to select, or ""
-    std::vector<sys::Command> learn_setup;  // first-time setup steps, in order (may be empty)
-    std::string learn_installed_marker;   // written once the packages are installed
+    std::string learn_profile;  // vnlearn's game profile to select, or ""
     sys::Command learn_run;
 };
 
 Plan make_plan(const PlanInput& in);
+
+// --- vnlearn, which is installed only when the user chooses to ------------------
+
+// vnlearn needs Python 3.11 or later.
+constexpr int kLearnPythonMajor = 3, kLearnPythonMinor = 11;
+
+struct LearnStep {
+    enum Kind { MakeEnvironment, Packages, Dictionaries };
+    Kind kind;
+    std::string what;  // for the user: "Installing its Python packages"
+    sys::Command cmd;
+};
+
+// Where vnlearn lives and what installing it still takes.
+struct LearnSetup {
+    bool found = false;       // its sources are there (Components::learn)
+    bool dev = false;         // a checkout's learn/.venv, used as it is
+    std::string venv, data;   // its Python environment and data folder
+    std::string python;       // the environment's Python
+    std::vector<std::pair<std::string, std::string>> env;  // for running it
+    std::string marker;       // written once the packages are in ("" in a checkout)
+    bool installed = false;   // ready to run
+    // The environment must be made, and PlanInput names neither uv nor a
+    // Python to make it with: `steps` lack that first step.
+    bool needs_python = false;
+    std::vector<LearnStep> steps;  // what installing it still takes, in order
+};
+LearnSetup learn_setup(const PlanInput& in);
+
+// "Python 3.12.1" or "3.12.1" -> 3, 12, 1. False if it isn't a version.
+bool parse_python_version(const std::string& text, int& major, int& minor, int& patch);
+bool python_new_enough(int major, int minor);
+// Pythons to try for vnlearn's environment, in order: the one named in
+// Settings, else the usual commands of the system.
+std::vector<std::vector<std::string>> python_candidates(const Settings& s, bool windows);
 
 // vnhook-inject from the other build, attaching to `pid`, for when the first
 // one found the game has the other bitness (exit code 3).

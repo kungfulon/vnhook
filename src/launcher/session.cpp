@@ -120,16 +120,6 @@ Session::Session(const Game& game, const Settings& settings, const Components& c
     input_.components = &components_;
     input_.data_dir = data_dir_;
     input_.timestamp = stamp_now();
-    input_.uv = sys::find_program("uv");
-    if (!settings_.python.empty()) {
-        input_.python = split_args(settings_.python);
-    } else if (!sys::find_program("python3").empty()) {
-        input_.python = {"python3"};
-    } else if (!sys::find_program("python").empty()) {
-        input_.python = {"python"};
-    } else if (sys::kWindows && !sys::find_program("py").empty()) {
-        input_.python = {"py", "-3"};
-    }
     plan_ = make_plan(input_);
 }
 
@@ -179,27 +169,6 @@ bool Session::wait_or_stop(int ms) {
     return !stop_;
 }
 
-bool Session::run_step(const sys::Command& cmd, LogSource source) {
-    log("> " + redact(sys::describe(cmd)));
-    step_ = std::make_unique<sys::Process>();
-    std::string err;
-    auto out = log_;
-    if (!step_->start(cmd, [out, source](const std::string& l) { out->add(source, l); }, err)) {
-        log(err, true);
-        return false;
-    }
-    while (!step_->wait(100)) {
-        if (stop_) {
-            step_->stop();
-            return false;
-        }
-    }
-    const int code = step_->exit_code();
-    step_.reset();
-    if (code != 0) log("exited with code " + std::to_string(code), true);
-    return code == 0;
-}
-
 void Session::tell_learn() {
     // vnlearn's own settings API: select the game's tutor profile and the hook's port.
     JsonObjectWriter body;
@@ -229,20 +198,6 @@ void Session::start_learn() {
         tell_learn();
         if (settings_.learn_open) sys::open_url(learn_url());
         return;
-    }
-    if (!plan_.learn_setup.empty()) {
-        log("setting up vnlearn (first run: Python packages and about 13 MB of dictionaries)");
-        set_status("Setting up vnlearn...");
-        for (const auto& step : plan_.learn_setup) {
-            if (!run_step(step, LogSource::Learn)) {
-                if (!stop_) log("vnlearn's setup failed; the game runs without it", true);
-                return;
-            }
-        }
-        if (!plan_.learn_installed_marker.empty()) {
-            std::string err;
-            fs::write_file_atomic(plan_.learn_installed_marker, "installed by vnhook-launcher\n", err);
-        }
     }
     log("> " + sys::describe(plan_.learn_run));
     learn_ = std::make_unique<sys::Process>();

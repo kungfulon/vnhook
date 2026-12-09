@@ -250,60 +250,24 @@ void plan_translator(const PlanInput& in, Plan& plan) {
 void plan_learn(const PlanInput& in, Plan& plan) {
     const Game& g = *in.game;
     const Settings& s = *in.settings;
-    const Components& c = *in.components;
     if (!learn_enabled(g, s)) return;
-    if (!is_learn_dir(c.learn)) {
+    const LearnSetup ls = learn_setup(in);
+    if (!ls.found) {
         plan.notes.push_back("no vnlearn: its folder wasn't found (set it in Settings)");
         return;
     }
+    // Installing it is the user's choice (Settings > vnlearn), never a side effect of playing.
+    if (!ls.installed) {
+        plan.notes.push_back("no vnlearn: it isn't installed (optional: Settings > vnlearn > Install vnlearn)");
+        return;
+    }
+    plan.learn = true;
     plan.learn_port = s.learn_port;
     plan.learn_profile = g.learn_profile;
-
-    // A source checkout set up by hand (learn/.venv) is used as it is; otherwise
-    // the launcher keeps vnlearn's Python packages and data in its data folder.
-    const std::string dev_venv = fs::join(c.learn, ".venv");
-    const bool dev = fs::is_file(venv_python(dev_venv, in.windows));
-    const std::string venv = dev ? dev_venv : fs::join(in.data_dir, "vnlearn/venv");
-    const std::string data = dev ? fs::join(c.learn, "data") : fs::join(in.data_dir, "vnlearn/data");
-    const std::string python = venv_python(venv, in.windows);
-    std::vector<std::pair<std::string, std::string>> env = {{"PYTHONUTF8", "1"}};
-    if (!dev) env.emplace_back("VNLEARN_DATA", data);
-
-    auto step = [&](std::vector<std::string> argv) {
-        sys::Command cmd;
-        cmd.argv = std::move(argv);
-        cmd.cwd = c.learn;
-        cmd.env = env;
-        plan.learn_setup.push_back(std::move(cmd));
-    };
-    const std::string requirements = fs::join(c.learn, "requirements.txt");
-    if (!dev) {
-        plan.learn_installed_marker = fs::join(venv, ".vnhook-packages");
-        if (!fs::is_file(python)) {
-            if (!in.uv.empty()) {
-                step({in.uv, "venv", "-q", "--python", ">=3.11", venv});
-            } else if (!in.python.empty()) {
-                std::vector<std::string> argv = in.python;
-                argv.insert(argv.end(), {"-m", "venv", venv});
-                step(argv);
-            } else {
-                plan.notes.push_back("no vnlearn: it needs Python 3.11 or later (or uv); install it, or name it in Settings");
-                plan.learn_setup.clear();
-                return;
-            }
-        }
-        if (!fs::is_file(plan.learn_installed_marker)) {
-            if (!in.uv.empty()) step({in.uv, "pip", "install", "-q", "--python", python, "-r", requirements});
-            else step({python, "-m", "pip", "install", "-q", "-r", requirements});
-        }
-    }
-    if (!fs::is_file(fs::join(data, "jmdict.db"))) step({python, "-m", "vnlearn", "setup"});
-
-    plan.learn = true;
-    plan.learn_run.argv = {python, "-m", "vnlearn", "--port", std::to_string(s.learn_port)};
+    plan.learn_run.argv = {ls.python, "-m", "vnlearn", "--port", std::to_string(s.learn_port)};
     if (s.learn_open) plan.learn_run.argv.push_back("--open");
-    plan.learn_run.cwd = c.learn;
-    plan.learn_run.env = env;
+    plan.learn_run.cwd = in.components->learn;
+    plan.learn_run.env = ls.env;
 }
 
 } // namespace
@@ -391,6 +355,94 @@ sys::Command inject_command_for_pid(const PlanInput& in, const Plan& plan, int b
     }
     args.insert(args.end(), {"--watch", "--pid", std::to_string(pid)});
     return injector(in, in.components->hook(bits), args);
+}
+
+LearnSetup learn_setup(const PlanInput& in) {
+    const Components& c = *in.components;
+    LearnSetup ls;
+    ls.found = is_learn_dir(c.learn);
+    if (!ls.found) return ls;
+
+    // A source checkout set up by hand (learn/.venv) is used as it is; otherwise
+    // vnlearn's environment and data live in the launcher's data folder.
+    const std::string dev_venv = fs::join(c.learn, ".venv");
+    ls.dev = fs::is_file(venv_python(dev_venv, in.windows));
+    const std::string own = fs::join(in.data_dir, "vnlearn");
+    ls.venv = ls.dev ? dev_venv : fs::join(own, "venv");
+    ls.data = ls.dev ? fs::join(c.learn, "data") : fs::join(own, "data");
+    ls.python = venv_python(ls.venv, in.windows);
+    ls.env = {{"PYTHONUTF8", "1"}};
+    if (!ls.dev) ls.env.emplace_back("VNLEARN_DATA", ls.data);
+
+    auto step = [&](LearnStep::Kind kind, const char* what, std::vector<std::string> argv) {
+        LearnStep st{kind, what, {}};
+        st.cmd.argv = std::move(argv);
+        st.cmd.cwd = c.learn;
+        st.cmd.env = ls.env;
+        ls.steps.push_back(std::move(st));
+    };
+    const std::string requirements = fs::join(c.learn, "requirements.txt");
+    if (!ls.dev) {
+        ls.marker = fs::join(ls.venv, ".vnhook-packages");
+        if (!fs::is_file(ls.python)) {
+            const char* what = "Making its Python environment";
+            if (!in.uv.empty()) {
+                // A Python found (or chosen in Settings) is used; otherwise uv
+                // finds or downloads one. "py -3" means nothing to uv.
+                const std::string want = in.python.size() == 1 ? in.python[0] : std::string(">=3.11");
+                step(LearnStep::MakeEnvironment, what, {in.uv, "venv", "--python", want, ls.venv});
+            } else if (!in.python.empty()) {
+                std::vector<std::string> argv = in.python;
+                argv.insert(argv.end(), {"-m", "venv", ls.venv});
+                step(LearnStep::MakeEnvironment, what, std::move(argv));
+            } else {
+                ls.needs_python = true;
+            }
+        }
+        if (!fs::is_file(ls.marker)) {
+            const char* what = "Installing its Python packages";
+            if (!in.uv.empty())
+                step(LearnStep::Packages, what, {in.uv, "pip", "install", "--python", ls.python, "-r", requirements});
+            else
+                step(LearnStep::Packages, what, {ls.python, "-m", "pip", "install", "-r", requirements});
+        }
+    }
+    if (!fs::is_file(fs::join(ls.data, "jmdict.db")))
+        step(LearnStep::Dictionaries, "Downloading its dictionaries", {ls.python, "-m", "vnlearn", "setup"});
+    ls.installed = ls.steps.empty() && !ls.needs_python;
+    return ls;
+}
+
+bool parse_python_version(const std::string& text, int& major, int& minor, int& patch) {
+    size_t i = text.find_first_of("0123456789");
+    if (i == std::string::npos) return false;
+    int parts[3] = {0, 0, 0};
+    int n = 0;
+    while (n < 3 && i < text.size() && text[i] >= '0' && text[i] <= '9') {
+        int v = 0;
+        while (i < text.size() && text[i] >= '0' && text[i] <= '9') v = v * 10 + (text[i++] - '0');
+        parts[n++] = v;
+        if (i < text.size() && text[i] == '.') ++i;
+        else break;
+    }
+    if (n < 2) return false;
+    major = parts[0];
+    minor = parts[1];
+    patch = parts[2];
+    return true;
+}
+
+bool python_new_enough(int major, int minor) {
+    return major > kLearnPythonMajor || (major == kLearnPythonMajor && minor >= kLearnPythonMinor);
+}
+
+std::vector<std::vector<std::string>> python_candidates(const Settings& s, bool windows) {
+    if (!s.python.empty()) return {split_args(s.python)};
+    if (windows) return {{"python"}, {"py", "-3"}, {"python3"}};
+    // Versioned names first: distributions keep an older python3 and install
+    // newer ones beside it, and macOS's /usr/bin/python3 may be the stand-in
+    // that offers to install Apple's developer tools.
+    return {{"python3.15"}, {"python3.14"}, {"python3.13"}, {"python3.12"}, {"python3.11"}, {"python3"}, {"python"}};
 }
 
 } // namespace vnhook::launcher

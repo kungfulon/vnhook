@@ -71,8 +71,6 @@ private:
     void run();
     void set_status(const std::string& s);
     void log(const std::string& text, bool error = false) { log_->add(LogSource::Launcher, text, error); }
-    // Runs a setup step to the end; false if it failed or the session stopped.
-    bool run_step(const sys::Command& cmd, LogSource source);
     void start_learn();
     void tell_learn();
     bool wait_or_stop(int ms);
@@ -97,7 +95,7 @@ private:
     std::atomic<bool> injected_{false};
     std::atomic<long> game_pid_{0};
 
-    std::unique_ptr<sys::Process> inject_, translate_, learn_, step_;
+    std::unique_ptr<sys::Process> inject_, translate_, learn_;
 };
 
 const char* log_source_name(LogSource s);

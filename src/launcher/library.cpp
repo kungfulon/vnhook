@@ -184,6 +184,7 @@ Json settings_json(const Settings& s) {
     o.set("reasoning_effort", str(s.reasoning_effort));
     o.set("translate_config", str(s.translate_config));
     o.set("learn", Json::make_bool(s.learn));
+    o.set("learn_requested", Json::make_bool(s.learn_requested));
     o.set("learn_port", num(s.learn_port));
     o.set("learn_open", Json::make_bool(s.learn_open));
     o.set("python", str(s.python));
@@ -207,6 +208,7 @@ Settings settings_from(const Json& o) {
     s.reasoning_effort = o.get_string("reasoning_effort");
     s.translate_config = o.get_string("translate_config");
     s.learn = o.get_bool("learn", true);
+    s.learn_requested = o.get_bool("learn_requested", false);
     s.learn_port = static_cast<int>(o.get_number("learn_port", 8765));
     if (s.learn_port <= 0 || s.learn_port > 65535) s.learn_port = 8765;
     s.learn_open = o.get_bool("learn_open", true);

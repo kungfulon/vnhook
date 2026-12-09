@@ -140,6 +140,12 @@ App::App(AppOptions o) : options_(std::move(o)) {
     library_path_ = fs::join(data_dir_, "library.json");
     net::startup();
     load();
+    // vnlearn was chosen and isn't installed: look for Python in the
+    // background, so the reminder can say whether it is there now.
+    if (lib_.settings.learn_requested && is_learn_dir(comps_.learn) && !learn_installed()) {
+        learn_install_ = std::make_unique<LearnInstall>(lib_.settings, comps_, data_dir_);
+        learn_install_handled_ = false;
+    }
     if (!options_.play.empty()) {
         if (lib_.find(options_.play)) {
             selected_ = options_.play;
@@ -155,6 +161,7 @@ App::~App() {
 }
 
 void App::shutdown() {
+    learn_install_.reset();  // stops an installation
     if (save_due_ > 0) save_now();
     session_.reset();
     images_.clear();
@@ -321,6 +328,15 @@ void App::play(const std::string& id) {
     auto log = log_for(id);
     session_ = std::make_unique<Session>(*g, lib_.settings, comps_, data_dir_, log);
     session_accounted_ = false;
+    if (lib_.settings.learn_requested && learn_enabled(*g, lib_.settings) && is_learn_dir(comps_.learn) &&
+        !learn_installed()) {
+        const auto st = learn_install_ ? learn_install_->state() : LearnInstall::State::Checking;
+        notify(st == LearnInstall::State::Installing ? "vnlearn is still being installed: this game starts without it"
+               : st == LearnInstall::State::NeedPython
+                   ? "vnlearn needs Python 3.11 or newer, which wasn't found: this game starts without it"
+                   : "vnlearn isn't installed yet: this game starts without it");
+        learn_nag_hidden_ = false;
+    }
     if (!session_->start()) {
         notify(session_->status(), true);
     }
@@ -354,6 +370,8 @@ void App::poll_session() {
 void App::frame() {
     images_.update();
     poll_session();
+    poll_learn_install();
+    learn_install_drawn_ = false;
     if (save_due_ > 0 && ImGui::GetTime() >= save_due_) save_now();
 
     const ImGuiViewport* vp = ImGui::GetMainViewport();
@@ -368,7 +386,11 @@ void App::frame() {
     ImGui::PopStyleVar(3);
 
     const float status_h = ImGui::GetFrameHeight() + em() * 0.5f;
-    const float body_h = ImGui::GetContentRegionAvail().y - status_h;
+    const float nag_h = learn_nag_visible() ? ImGui::GetFrameHeight() + em() * 0.8f : 0.0f;
+    learn_nag_h_ = nag_h;
+    // Each strip below the body also takes the spacing above it.
+    const float gap = ImGui::GetStyle().ItemSpacing.y;
+    const float body_h = ImGui::GetContentRegionAvail().y - status_h - gap - (nag_h > 0 ? nag_h + gap : 0.0f);
     const float sidebar_w = std::clamp(vp->WorkSize.x * 0.26f, em() * 15.0f, em() * 21.0f);
     draw_sidebar(sidebar_w, body_h);
     ImGui::SameLine(0, 0);
@@ -377,10 +399,12 @@ void App::frame() {
     if (g) draw_game(*g);
     else draw_home();
     ImGui::EndChild();
+    if (nag_h > 0) draw_learn_nag(nag_h);
     draw_status_bar(status_h);
     ImGui::End();
 
     draw_settings();
+    draw_learn_install();
     draw_add_steam();
     draw_add_local();
     draw_confirm_remove();
@@ -389,7 +413,8 @@ void App::frame() {
 }
 
 bool App::request_close() {
-    if (session_ && session_->active()) {
+    if ((session_ && session_->active()) ||
+        (learn_install_ && learn_install_->state() == LearnInstall::State::Installing)) {
         open_quit_ = true;
         return false;
     }
@@ -569,6 +594,12 @@ void App::draw_home() {
             ImGui::EndTable();
         }
         ui::text_wrapped_dim("Other games on the same engines (SiglusEngine, KiriKiri, PAL, LUCA System) may work too.");
+        if (is_learn_dir(comps_.learn) && !learn_installed()) {
+            ImGui::Spacing();
+            ImGui::Spacing();
+            ImGui::SeparatorText("Optional: vnlearn");
+            learn_install_offer();
+        }
         ImGui::PopTextWrapPos();
         ImGui::EndChild();
         return;
@@ -1184,9 +1215,12 @@ void App::draw_tab_learn(Game& g) {
     ImGui::BeginChild("##scroll");
     bool changed = false;
     ui::text_wrapped_dim("vnlearn follows the game in your browser: each line with furigana, a dictionary and an "
-                         "AI tutor that explains the grammar. The first start sets it up (it needs Python 3.11 or "
-                         "later, or uv, and downloads about 13 MB of dictionaries).");
+                         "AI tutor that explains the grammar.");
     ImGui::Spacing();
+    if (is_learn_dir(comps_.learn) && !learn_installed()) {
+        learn_install_offer();
+        ImGui::Spacing();
+    }
     if (ui::begin_form("##learn")) {
         ui::form_label("Start vnlearn");
         {
@@ -1228,7 +1262,15 @@ void App::draw_tab_learn(Game& g) {
         }
         ui::form_label("Installed");
         if (!is_learn_dir(comps_.learn)) ui::text_colored(color::kWarn, "vnlearn wasn't found: set its folder in Settings.");
-        else ui::text_dim(comps_.learn.c_str());
+        else if (!learn_installed()) ui::text_dim("No (optional)");
+        else {
+            PlanInput lin;
+            lin.settings = &lib_.settings;
+            lin.components = &comps_;
+            lin.data_dir = data_dir_;
+            const LearnSetup ls = learn_setup(lin);
+            ui::text_dim((ls.dev ? ls.venv : fs::parent(ls.venv)).c_str());
+        }
         ui::end_form();
     }
     ImGui::EndChild();
@@ -1318,7 +1360,25 @@ void App::draw_status_bar(float height) {
     item("32-bit hook", is_hook_dir(comps_.hook32, 32), short_path(comps_.hook32));
     item("64-bit hook", is_hook_dir(comps_.hook64, 64), short_path(comps_.hook64));
     item("Translator", fs::is_file(comps_.translator), short_path(comps_.translator));
-    item("vnlearn", is_learn_dir(comps_.learn), short_path(comps_.learn));
+    // vnlearn: installed, being installed, or not (it is optional).
+    if (!is_learn_dir(comps_.learn)) {
+        item("vnlearn", false, "not found");
+    } else if (learn_install_ && learn_install_->state() == LearnInstall::State::Installing) {
+        ui::text_colored(color::kAccent, "\xE2\x97\x8C");
+        ImGui::SameLine(0, em() * 0.3f);
+        ui::text_dim("vnlearn: installing");
+        if (ImGui::IsItemClicked()) open_learn_install_ = true;
+        ImGui::SameLine(0, em() * 1.1f);
+    } else if (learn_installed()) {
+        item("vnlearn", true, short_path(comps_.learn));
+    } else {
+        ui::text_dim("\xE2\x97\x8B");
+        ImGui::SameLine(0, em() * 0.3f);
+        ui::text_dim("vnlearn");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Not installed (optional): click to install it");
+        if (ImGui::IsItemClicked()) open_learn_installer();
+        ImGui::SameLine(0, em() * 1.1f);
+    }
     item("Steam", !steam_root_.empty(), steam_root_.empty() ? std::string("not found") : steam_root_);
 
     if (session_ && session_->active()) {
@@ -1453,8 +1513,35 @@ void App::draw_settings() {
         }
 
         ui::form_section("vnlearn");
-        ui::form_label("Start it with each game", "A game's vnlearn tab can say otherwise.");
+        const bool learn_ready = learn_installed();
+        ui::form_label("Installed", "vnlearn is optional: a study companion in the browser. It needs Python 3.11 or "
+                                    "newer, and about 360 MB for its packages and dictionaries.");
+        if (!is_learn_dir(comps_.learn)) {
+            ui::text_colored(color::kWarn, "Its folder wasn't found (Components, above).");
+        } else if (learn_install_ && learn_install_->state() == LearnInstall::State::Installing) {
+            ui::text_dim(("Installing: " + learn_install_->status()).c_str());
+            ImGui::SameLine();
+            if (ImGui::Button("Show##learninstall")) open_learn_install_ = true;
+        } else if (learn_ready) {
+            PlanInput lin;
+            lin.settings = &s;
+            lin.components = &comps_;
+            lin.data_dir = data_dir_;
+            const LearnSetup ls = learn_setup(lin);
+            const std::string where = ls.dev ? ls.venv : fs::parent(ls.venv);
+            ui::text_colored(color::kGood, "\xE2\x9C\x93");
+            ImGui::SameLine(0, em() * 0.3f);
+            ui::text_dim(ui::ellipsize(where, ImGui::GetContentRegionAvail().x).c_str());
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", where.c_str());
+        } else {
+            ui::text_dim("No");
+            ImGui::SameLine(0, em());
+            if (ImGui::Button("Install vnlearn...")) open_learn_installer();
+        }
+        ui::form_label("Start it with each game", "Once it is installed. A game's vnlearn tab can say otherwise.");
+        ImGui::BeginDisabled(!learn_ready);
         changed |= ImGui::Checkbox("##learn", &s.learn);
+        ImGui::EndDisabled();
         ui::form_label("Open its page");
         changed |= ImGui::Checkbox("##open", &s.learn_open);
         ui::form_label("Port");
@@ -1462,8 +1549,8 @@ void App::draw_settings() {
             s.learn_port = std::clamp(s.learn_port, 1024, 65535);
             changed = true;
         }
-        ui::form_label("Python", "For vnlearn's first-time setup, when uv isn't installed. Empty: python3, python or "
-                                 "py -3 from the PATH.");
+        ui::form_label("Python", "For installing vnlearn: Python 3.11 or newer. Empty: found by itself (uv, or "
+                                 "python, py -3 or python3 from the PATH).");
         changed |= ui::input_text("##python", s.python, "automatic");
 
         if (!sys::kWindows) {
@@ -1487,6 +1574,7 @@ void App::draw_settings() {
     const float bw = em() * 6.0f;
     ImGui::SetCursorPosX(ImGui::GetContentRegionMax().x - bw);
     if (ImGui::Button("Done", ImVec2(bw, 0)) || !open) ImGui::CloseCurrentPopup();
+    draw_learn_install();  // on top of Settings when opened from it
     ImGui::EndPopup();
 
     if (components_changed) {
@@ -1665,9 +1753,15 @@ void App::draw_confirm_quit() {
     }
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     if (!ImGui::BeginPopupModal("Quit vnhook?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
-    const Game* g = session_ ? lib_.find(session_->game_id()) : nullptr;
-    ImGui::Text("%s is running with vnhook.", g ? g->title.c_str() : "A game");
-    ui::text_dim("Quitting closes the translator and vnlearn; the game keeps running.");
+    if (session_ && session_->active()) {
+        const Game* g = lib_.find(session_->game_id());
+        ImGui::Text("%s is running with vnhook.", g ? g->title.c_str() : "A game");
+        ui::text_dim("Quitting closes the translator and vnlearn; the game keeps running.");
+    }
+    if (learn_install_ && learn_install_->state() == LearnInstall::State::Installing) {
+        ImGui::TextUnformatted("vnlearn is being installed.");
+        ui::text_dim("Quitting stops it; installing it again later carries on where it stopped.");
+    }
     ImGui::Spacing();
     if (ImGui::Button("Cancel", ImVec2(em() * 6, 0))) ImGui::CloseCurrentPopup();
     ImGui::SameLine();
@@ -1683,7 +1777,7 @@ void App::draw_toasts() {
     toasts_.erase(std::remove_if(toasts_.begin(), toasts_.end(), [&](const Toast& t) { return t.until < now; }),
                   toasts_.end());
     const ImGuiViewport* vp = ImGui::GetMainViewport();
-    float y = vp->WorkPos.y + vp->WorkSize.y - em() * 3.2f;
+    float y = vp->WorkPos.y + vp->WorkSize.y - em() * 3.2f - learn_nag_h_;
     for (size_t i = toasts_.size(); i-- > 0;) {
         const Toast& t = toasts_[i];
         ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x - em(), y), ImGuiCond_Always, ImVec2(1, 1));
@@ -1701,6 +1795,286 @@ void App::draw_toasts() {
         ImGui::End();
         ImGui::PopStyleColor(2);
     }
+}
+
+// --- vnlearn's installation ---------------------------------------------------------
+
+namespace {
+
+void text_wrapped_colored(ImU32 col, const std::string& text) {
+    ImGui::PushStyleColor(ImGuiCol_Text, col);
+    ImGui::TextWrapped("%s", text.c_str());
+    ImGui::PopStyleColor();
+}
+
+const char* kLearnSize = "about 360 MB";
+
+} // namespace
+
+bool App::learn_installed() {
+    const double now = ImGui::GetTime();
+    if (now - learn_checked_ >= 1.0) {
+        learn_checked_ = now;
+        PlanInput in;
+        in.settings = &lib_.settings;
+        in.components = &comps_;
+        in.data_dir = data_dir_;
+        learn_installed_ = learn_setup(in).installed;
+    }
+    return learn_installed_;
+}
+
+void App::open_learn_installer() {
+    if (!learn_install_ || !learn_install_->busy()) {
+        refresh_components();
+        learn_install_ = std::make_unique<LearnInstall>(lib_.settings, comps_, data_dir_);
+        learn_install_handled_ = false;
+        install_lines_.clear();
+        install_seen_ = 0;
+    }
+    // The user chose it: until it is done (or they change their mind), the
+    // launcher reminds them, Python being what it usually waits for.
+    if (!lib_.settings.learn_requested) {
+        lib_.settings.learn_requested = true;
+        save_soon();
+    }
+    learn_nag_hidden_ = false;
+    open_learn_install_ = true;
+}
+
+void App::poll_learn_install() {
+    if (!learn_install_ || learn_install_handled_) return;
+    if (learn_install_->state() != LearnInstall::State::Done) return;
+    learn_install_handled_ = true;
+    lib_.settings.learn_requested = false;
+    lib_.settings.learn = true;  // installed by choice: it starts with each game
+    learn_checked_ = -10;
+    save_soon();
+    notify("vnlearn is installed: it starts with each game");
+}
+
+bool App::learn_nag_visible() {
+    if (learn_install_ && learn_install_->state() == LearnInstall::State::Installing) return true;
+    return lib_.settings.learn_requested && !learn_nag_hidden_ && is_learn_dir(comps_.learn) && !learn_installed();
+}
+
+// A strip above the status bar: the installation's progress while the dialog
+// is hidden, or, once the user chose vnlearn and it isn't installed, a reminder
+// of what it waits for, on every page until it is done or declined.
+void App::draw_learn_nag(float height) {
+    using S = LearnInstall::State;
+    const S st = learn_install_ ? learn_install_->state() : S::Checking;
+    const bool installing = learn_install_ && st == S::Installing;
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, installing ? color::rgb(0x18233A) : color::rgb(0x2E2614));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(em() * 0.9f, (height - ImGui::GetFrameHeight()) * 0.5f));
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0.0f);
+    ImGui::BeginChild("##learnnag", ImVec2(0, height), ImGuiChildFlags_AlwaysUseWindowPadding,
+                      ImGuiWindowFlags_NoScrollbar);
+    ImGui::PopStyleVar(2);
+    ImGui::AlignTextToFramePadding();
+    if (installing) {
+        const std::string text = "Installing vnlearn: " + learn_install_->status() + " (step " +
+                                 std::to_string(learn_install_->step()) + " of " +
+                                 std::to_string(learn_install_->steps()) + ")";
+        ImGui::TextUnformatted(text.c_str());
+        ImGui::SameLine(0, em());
+        if (ImGui::Button("Show")) open_learn_install_ = true;
+    } else {
+        std::string text;
+        if (learn_install_ && st == S::Ready && !learn_install_->python().needed)
+            text = "\xE2\x9A\xA0  vnlearn's installation isn't finished: it can carry on now.";
+        else if (learn_install_ && st == S::Ready)
+            text = "\xE2\x9A\xA0  vnlearn can be installed now: found " + learn_install_->python().found + ".";
+        else if (learn_install_ && st == S::NeedPython)
+            text = "\xE2\x9A\xA0  vnlearn needs Python 3.11 or newer, and none was found.";
+        else if (learn_install_ && (st == S::Failed || st == S::Cancelled))
+            text = "\xE2\x9A\xA0  vnlearn's installation didn't finish.";
+        else
+            text = "\xE2\x9A\xA0  You chose to install vnlearn: it needs Python 3.11 or newer.";
+        const float buttons = ImGui::CalcTextSize("Install vnlearn...Not nowDon't install it").x +
+                              ImGui::GetStyle().FramePadding.x * 6 + ImGui::GetStyle().ItemSpacing.x * 2;
+        const float room = ImGui::GetContentRegionAvail().x - buttons - em();
+        ui::text_colored(color::kWarn, ui::ellipsize(text, room).c_str());
+        if (ImGui::IsItemHovered() && ImGui::CalcTextSize(text.c_str()).x > room) ImGui::SetTooltip("%s", text.c_str());
+        ImGui::SameLine(ImGui::GetContentRegionMax().x - buttons);
+        if (ImGui::Button("Install vnlearn...")) open_learn_installer();
+        ImGui::SameLine();
+        if (ImGui::Button("Not now")) learn_nag_hidden_ = true;
+        ImGui::SetItemTooltip("Hide this until the launcher starts again");
+        ImGui::SameLine();
+        if (ImGui::Button("Don't install it")) {
+            lib_.settings.learn_requested = false;
+            save_soon();
+        }
+        ImGui::SetItemTooltip("vnlearn stays optional: Settings can install it later");
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
+}
+
+void App::learn_install_offer() {
+    if (learn_install_ && learn_install_->state() == LearnInstall::State::Installing) {
+        ui::text_dim(("Installing vnlearn: " + learn_install_->status()).c_str());
+        ImGui::SameLine();
+        if (ImGui::Button("Show##learninstall")) open_learn_install_ = true;
+        return;
+    }
+    ui::text_wrapped_dim((std::string("vnlearn isn't installed. It is optional: it needs Python 3.11 or newer, and ") +
+                          kLearnSize + " for its packages and dictionaries.")
+                             .c_str());
+    if (ImGui::Button("Install vnlearn...")) open_learn_installer();
+}
+
+void App::draw_learn_install() {
+    // Called inside Settings when that is open (a modal opened from a modal
+    // stacks on it), else at the top level: once a frame either way.
+    if (learn_install_drawn_) return;
+    learn_install_drawn_ = true;
+    if (open_learn_install_) {
+        open_learn_install_ = false;
+        ImGui::OpenPopup("Install vnlearn");
+    }
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    const float w = std::min(em() * 40.0f, vp->WorkSize.x * 0.92f);
+    ImGui::SetNextWindowSizeConstraints(ImVec2(w, 0), ImVec2(w, vp->WorkSize.y * 0.92f));
+    ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal("Install vnlearn", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+    if (!learn_install_) {
+        ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+        return;
+    }
+    using S = LearnInstall::State;
+    LearnInstall& li = *learn_install_;
+    const S st = li.state();
+    const PythonCheck pc = li.python();
+    PlanInput in;
+    in.settings = &lib_.settings;
+    in.components = &comps_;
+    in.data_dir = data_dir_;
+    const LearnSetup ls = learn_setup(in);
+    bool close = false;
+    auto decline = [&] {
+        lib_.settings.learn_requested = false;
+        save_soon();
+        close = true;
+    };
+
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextWrapped("vnlearn is optional. It follows the game in your browser: each line with furigana, a "
+                       "dictionary and an AI tutor that explains the grammar.");
+    const std::string where = ls.dev ? ls.venv : fs::parent(ls.venv);
+    ui::text_wrapped_dim(("Installing it puts its Python packages and dictionaries in " + where + ": " + kLearnSize +
+                          ", downloaded once. Nothing is installed anywhere else.")
+                             .c_str());
+
+    ImGui::SeparatorText("Python");
+    if (st == S::Checking) {
+        ui::text_dim("Looking for Python...");
+    } else if (pc.ok()) {
+        text_wrapped_colored(color::kGood, "\xE2\x9C\x93 " + pc.found);
+    } else {
+        text_wrapped_colored(color::kError, "\xE2\x9C\x97 vnlearn needs Python 3.11 or newer, and none was found.");
+        if (!pc.too_old.empty()) ui::text_wrapped_dim(("Found " + pc.too_old + ", which is too old.").c_str());
+        ImGui::Spacing();
+#if defined(__APPLE__)
+        ImGui::TextWrapped("Install Python from python.org, or with Homebrew: brew install python@3.13");
+#elif defined(_WIN32)
+        ImGui::TextWrapped("Install Python from python.org: on the installer's first page, tick \"Add python.exe "
+                           "to PATH\". Or, in a terminal: winget install Python.Python.3.13");
+#else
+        ImGui::TextWrapped("Install Python 3.11 or newer from your distribution, with its venv module (Debian and "
+                           "Ubuntu: sudo apt install python3 python3-venv).");
+#endif
+        ui::text_wrapped_dim("Or install uv (docs.astral.sh/uv), which downloads a Python for vnlearn by itself. "
+                             "Then press Check again.");
+        ImGui::Spacing();
+        if (ImGui::Button("Download Python")) sys::open_url("https://www.python.org/downloads/");
+        ImGui::SameLine();
+        if (ImGui::Button("Check again")) li.check(lib_.settings);
+        ImGui::SameLine();
+        if (ImGui::Button("Choose a Python...")) {
+            std::string exe;
+            const std::vector<sys::FileFilter> filters =
+                sys::kWindows ? std::vector<sys::FileFilter>{{"Python", "python*.exe"}} : std::vector<sys::FileFilter>{};
+            if (sys::pick_file("Choose Python 3.11 or newer", sys::home_dir(), filters, exe) == sys::Dialog::Ok) {
+                lib_.settings.python = exe.find(' ') == std::string::npos ? exe : "\"" + exe + "\"";
+                save_soon();
+                li.check(lib_.settings);
+            }
+        }
+    }
+
+    if (st == S::Installing || st == S::Done || st == S::Failed || st == S::Cancelled) {
+        ImGui::SeparatorText("Installing");
+        if (st == S::Installing) {
+            ImGui::Text("Step %d of %d: %s", li.step(), li.steps(), li.status().c_str());
+            ImGui::ProgressBar(-1.0f * static_cast<float>(ImGui::GetTime()), ImVec2(-FLT_MIN, em() * 0.5f), "");
+        } else if (st == S::Done) {
+            text_wrapped_colored(color::kGood, "\xE2\x9C\x93 vnlearn is installed. It starts with each game; a "
+                                               "game's vnlearn tab can say otherwise.");
+        } else if (st == S::Failed) {
+            text_wrapped_colored(color::kError, li.status());
+        } else {
+            ui::text_wrapped_dim("Cancelled. Installing again carries on where it stopped.");
+        }
+        install_seen_ = li.log()->copy_since(install_seen_, install_lines_);
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, color::rgb(0x111318));
+        ImGui::BeginChild("##installlog", ImVec2(0, em() * 9.0f), ImGuiChildFlags_Borders,
+                          ImGuiWindowFlags_HorizontalScrollbar);
+        const bool at_end = ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 1.0f;
+        for (const auto& l : install_lines_) {
+            ImGui::PushStyleColor(ImGuiCol_Text, l.error ? color::kError
+                                                 : l.source == LogSource::Learn ? color::kText
+                                                                                : color::kDim);
+            ImGui::TextUnformatted(l.text.c_str());
+            ImGui::PopStyleColor();
+        }
+        if (at_end) ImGui::SetScrollHereY(1.0f);
+        ImGui::EndChild();
+        ImGui::PopStyleColor();
+        const std::string log_path = li.log_path();
+        if (!log_path.empty() && ImGui::TextLink("Open the log's folder")) sys::open_folder(fs::parent(log_path));
+    }
+    ImGui::PopTextWrapPos();
+
+    ImGui::Spacing();
+    const float bw = em() * 7.5f;
+    switch (st) {
+    case S::Ready:
+        if (ui::colored_button("Install", color::kAccent, color::rgb(0x82ADFF), ImVec2(bw, 0))) li.install();
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel", ImVec2(bw, 0))) decline();  // changed their mind
+        break;
+    case S::Installing:
+        if (ImGui::Button("Stop installing", ImVec2(bw * 1.3f, 0))) li.cancel();
+        ImGui::SameLine();
+        if (ImGui::Button("Hide", ImVec2(bw, 0))) close = true;
+        ImGui::SetItemTooltip("It carries on; the strip at the bottom shows it");
+        break;
+    case S::Failed:
+    case S::Cancelled:
+        if (ImGui::Button("Try again", ImVec2(bw, 0))) li.install();
+        ImGui::SameLine();
+        if (ImGui::Button("Close", ImVec2(bw, 0))) close = true;
+        ImGui::SameLine(0, em());
+        if (ImGui::TextLink("Don't install vnlearn")) decline();
+        break;
+    case S::NeedPython:
+        if (ImGui::Button("Close", ImVec2(bw, 0))) close = true;
+        ImGui::SetItemTooltip("A reminder stays at the bottom of the window");
+        ImGui::SameLine(0, em());
+        if (ImGui::TextLink("Don't install vnlearn")) decline();
+        break;
+    case S::Checking:
+        if (ImGui::Button("Cancel", ImVec2(bw, 0))) decline();
+        break;
+    case S::Done:
+        if (ImGui::Button("Close", ImVec2(bw, 0))) close = true;
+        break;
+    }
+    if (close) ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
 }
 
 } // namespace vnhook::launcher

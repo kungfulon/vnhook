@@ -212,6 +212,7 @@ TEST(library_roundtrip) {
     Library lib;
     lib.settings.model = "gpt-5.4-mini";
     lib.settings.learn = false;
+    lib.settings.learn_requested = true;
     lib.settings.learn_port = 9000;
     Game g;
     g.id = "aokana";
@@ -240,6 +241,7 @@ TEST(library_roundtrip) {
     std::string err;
     CHECK(library_from_json(library_to_json(lib), back, err));
     CHECK(back.settings.model == "gpt-5.4-mini" && !back.settings.learn && back.settings.learn_port == 9000);
+    CHECK(back.settings.learn_requested);
     CHECK(back.games.size() == 2);
     if (back.games.size() == 2) {
         const Game& a = back.games[0];
@@ -306,6 +308,13 @@ struct Install {
         // On macOS and Linux the translator has no .exe suffix.
         c.translator = fs::join(t.path, "vnhook-translate.exe");
     }
+    // vnlearn installed in the data folder, as the launcher installs it.
+    void install_learn(bool windows) {
+        const std::string venv = "data/vnlearn/venv/";
+        t.file(venv + (windows ? "Scripts/python.exe" : "bin/python"));
+        t.file(venv + ".vnhook-packages");
+        t.file("data/vnlearn/data/jmdict.db");
+    }
     PlanInput input(const Game& g, bool windows = true) const {
         PlanInput in;
         in.game = &g;
@@ -360,10 +369,19 @@ TEST(plan_steam_game_attaches_once_its_window_shows) {
     CHECK(after(a, "--config") == p.hook_settings_path);
     CHECK(p.hook_settings.find("overlay_font_size = 0.04\n") != std::string::npos);
     CHECK(!p.translator);  // official English
-    CHECK(p.learn && p.learn_profile == "sprb" && p.learn_port == 8765);
-    // First run: make the environment, install the packages, build the dictionary.
-    CHECK(p.learn_setup.size() == 3);
-    CHECK(has(p.learn_run.argv, "--open"));
+    // vnlearn is wanted (Settings' default) but not installed: playing never installs it.
+    CHECK(!p.learn);
+    CHECK(std::any_of(p.notes.begin(), p.notes.end(),
+                      [](const std::string& n) { return n.find("isn't installed") != std::string::npos; }));
+    // Once installed, it starts with the game's tutor profile.
+    i.install_learn(true);
+    const Plan q = make_plan(i.input(g));
+    CHECK(q.learn && q.learn_profile == "sprb" && q.learn_port == 8765);
+    CHECK(has(q.learn_run.argv, "--open"));
+    CHECK((std::find(q.learn_run.env.begin(), q.learn_run.env.end(),
+                     std::make_pair(std::string("VNLEARN_DATA"),
+                                    fs::join(fs::join(fs::join(i.t.path, "data"), "vnlearn"), "data"))) !=
+           q.learn_run.env.end()));
 }
 
 TEST(plan_local_game_is_started_through_the_hook) {
@@ -418,7 +436,9 @@ TEST(plan_without_a_profile_uses_the_generic_prompt) {
     CHECK(!has(p.translate.argv, "--cache"));  // cache/<profile title>.jsonl, as before
     g.translate_profile = "missing.ini";
     p = make_plan(i.input(g));
-    CHECK(after(p.translate.argv, "--profile").empty() && p.notes.size() == 1);
+    CHECK(after(p.translate.argv, "--profile").empty());
+    CHECK(std::any_of(p.notes.begin(), p.notes.end(),
+                      [](const std::string& n) { return n.find("profile not found") != std::string::npos; }));
 }
 
 TEST(plan_reports_what_is_missing) {
@@ -450,6 +470,7 @@ TEST(plan_under_wine) {
     g.wineprefix = fs::join(i.t.path, "prefix");
     g.start = StartMode::Attach;
     g.hook["frame_limit"] = "60";
+    i.install_learn(false);
     const Plan p = make_plan(i.input(g, false));
     CHECK(p.errors.empty());
     CHECK(p.inject.argv[0] == "wine" && p.inject.argv[1] == injector_in(i.c.hook32));
@@ -496,4 +517,70 @@ TEST(plan_steam_game_under_proton_uses_protons_wine) {
     g.wine = "/opt/proton-ge/files/bin/wine";  // chosen for the game: used as is
     p = make_plan(i.input(g, false));
     CHECK(p.errors.empty() && p.inject.argv[0] == g.wine);
+}
+
+TEST(learn_setup_lists_what_installing_vnlearn_takes) {
+    Install i;
+    Game g;
+    PlanInput in = i.input(g);
+    in.uv.clear();
+    LearnSetup ls = learn_setup(in);
+    CHECK(ls.found && !ls.dev && !ls.installed);
+    CHECK(ls.venv == fs::join(fs::join(fs::join(i.t.path, "data"), "vnlearn"), "venv"));
+    // Nothing to make the environment with: the step is missing, and it says so.
+    CHECK(ls.needs_python && ls.steps.size() == 2);
+    CHECK(ls.steps[0].kind == LearnStep::Packages && ls.steps[1].kind == LearnStep::Dictionaries);
+
+    in.python = {"py", "-3"};
+    ls = learn_setup(in);
+    CHECK(!ls.needs_python && ls.steps.size() == 3);
+    CHECK((ls.steps[0].cmd.argv == std::vector<std::string>{"py", "-3", "-m", "venv", ls.venv}));
+    CHECK(ls.steps[1].cmd.argv[0] == ls.python && ls.steps[1].cmd.argv[1] == "-m");
+
+    in.uv = "uv";
+    ls = learn_setup(in);
+    CHECK(ls.steps[0].cmd.argv[0] == "uv" && ls.steps[1].cmd.argv[0] == "uv");
+    CHECK(after(ls.steps[0].cmd.argv, "--python") == ">=3.11");  // "py -3" means nothing to uv
+    in.python = {"C:\\Python313\\python.exe"};  // found, or chosen in Settings: uv uses it
+    ls = learn_setup(in);
+    CHECK(after(ls.steps[0].cmd.argv, "--python") == "C:\\Python313\\python.exe");
+    CHECK(after(ls.steps[1].cmd.argv, "--python") == ls.python);
+
+    // Environment made, packages in: only the dictionaries are left.
+    i.t.file("data/vnlearn/venv/Scripts/python.exe");
+    i.t.file("data/vnlearn/venv/.vnhook-packages");
+    ls = learn_setup(in);
+    CHECK(!ls.installed && ls.steps.size() == 1 && ls.steps[0].kind == LearnStep::Dictionaries);
+    i.t.file("data/vnlearn/data/jmdict.db");
+    ls = learn_setup(in);
+    CHECK(ls.installed && ls.steps.empty());
+
+    // A checkout's own learn/.venv is used as it is, with its learn/data.
+    Install dev;
+    dev.t.file("learn/.venv/Scripts/python.exe");
+    PlanInput din = dev.input(g);
+    ls = learn_setup(din);
+    CHECK(ls.dev && !ls.needs_python && ls.marker.empty());
+    CHECK(ls.steps.size() == 1 && ls.steps[0].kind == LearnStep::Dictionaries);
+    CHECK(std::none_of(ls.env.begin(), ls.env.end(), [](const auto& kv) { return kv.first == "VNLEARN_DATA"; }));
+}
+
+TEST(python_versions_and_candidates) {
+    int a = 0, b = 0, c = 0;
+    CHECK(parse_python_version("Python 3.12.1", a, b, c) && a == 3 && b == 12 && c == 1);
+    CHECK(parse_python_version("3.11.0\r", a, b, c) && a == 3 && b == 11 && c == 0);
+    CHECK(parse_python_version("3.9", a, b, c) && b == 9 && c == 0);
+    CHECK(!parse_python_version("Python was not found; run without arguments", a, b, c));
+    CHECK(!parse_python_version("3", a, b, c));
+    CHECK(python_new_enough(3, 11) && python_new_enough(3, 14) && python_new_enough(4, 0));
+    CHECK(!python_new_enough(3, 10) && !python_new_enough(2, 7));
+
+    Settings s;
+    const auto win = python_candidates(s, true);
+    CHECK(win.size() == 3 && win[0][0] == "python" && (win[1] == std::vector<std::string>{"py", "-3"}));
+    const auto posix = python_candidates(s, false);
+    CHECK(posix.front()[0] == "python3.15" && posix[posix.size() - 2][0] == "python3");
+    s.python = "\"C:\\Program Files\\Python313\\python.exe\"";
+    const auto chosen = python_candidates(s, true);
+    CHECK(chosen.size() == 1 && chosen[0].size() == 1 && chosen[0][0] == "C:\\Program Files\\Python313\\python.exe");
 }

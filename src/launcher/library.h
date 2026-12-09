@@ -63,10 +63,11 @@ struct Settings {
     std::string api, model, api_key, reasoning_effort;
     std::string translate_config;  // another vnhook-translate.ini, or ""
 
-    bool learn = true;       // start vnlearn with each game
+    bool learn = true;       // start vnlearn with each game (once it is installed)
+    bool learn_requested = false;  // the user chose to install vnlearn and it isn't done yet
     int learn_port = 8765;
     bool learn_open = true;  // open its page in the browser
-    std::string python;      // for vnlearn's first-time setup; "" finds one
+    std::string python;      // for installing vnlearn; "" finds one
 
     std::string wine, wineprefix;  // macOS, Linux
 
