@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <thread>
@@ -352,6 +353,142 @@ TEST(llm_chat_reports_unfixable_errors) {
     srv.stop();
     CHECK(err == "HTTP 400: The model 'nope' does not exist.");
     CHECK(srv.bodies.size() == 1);
+}
+
+namespace {
+
+// An error as Gemini's OpenAI-compatible API sends it: wrapped in an array.
+std::string gemini_400(const std::string& message) {
+    std::string body = "[{\n  \"error\": {\n    \"code\": 400,\n    \"message\": \"" + message +
+                       "\",\n    \"status\": \"INVALID_ARGUMENT\"\n  }\n}\n]";
+    return "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: " +
+           std::to_string(body.size()) + "\r\n\r\n" + body;
+}
+
+std::string http_json(const std::string& body) {
+    return "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + std::to_string(body.size()) +
+           "\r\n\r\n" + body;
+}
+
+void set_env(const char* name, const char* value) {
+#ifdef _WIN32
+    _putenv_s(name, value ? value : "");
+#else
+    if (value) setenv(name, value, 1);
+    else unsetenv(name);
+#endif
+}
+
+} // namespace
+
+// Gemini: an unknown field, then "none" refused with no detail (as
+// gemini-3.5-flash-lite does), with the messages the API sent in December 2026.
+TEST(llm_chat_adapts_to_gemini_errors) {
+    CHECK(net::startup());
+    llm_reset_adjustments();
+    ScriptedServer srv;
+    const uint16_t port = 47193;
+    CHECK(srv.start(port, {
+        gemini_400("Invalid JSON payload received. Unknown name \\\"top_k\\\": Cannot find field.\\n"
+                   "Invalid JSON payload received. Unknown name \\\"repeat_penalty\\\": Cannot find field."),
+        gemini_400("Request contains an invalid argument."),
+        http_sse("Brother, wake up early tomorrow."),
+    }));
+    LlmSettings s;
+    s.api_base = "http://127.0.0.1:" + std::to_string(port) + "/v1";
+    s.model = "gemini-3.5-flash-lite";
+    s.reasoning_effort = "none";
+    s.repeat_penalty = 1.1;
+    s.stop = {"\n"};
+    std::string out, err;
+    LlmStats st;
+    const bool ok = llm_chat(s, {{"user", "hi"}}, nullptr, nullptr, out, err, &st);
+    srv.stop();
+    CHECK(ok && out == "Brother, wake up early tomorrow.");
+    CHECK(st.adjustments == "top_k dropped, repeat_penalty dropped, reasoning_effort -> minimal");
+    CHECK(srv.bodies.size() == 3);
+    if (srv.bodies.size() != 3) return;
+    // Gemini takes max_tokens and stop; "none" and "minimal" need no reasoning budget.
+    CHECK(has(srv.bodies[0], "\"max_tokens\":400") && has(srv.bodies[0], "\"stop\""));
+    CHECK(has(srv.bodies[1], "\"reasoning_effort\":\"none\"") && !has(srv.bodies[1], "\"top_k\""));
+    CHECK(!has(srv.bodies[1], "\"repeat_penalty\""));
+    CHECK(has(srv.bodies[2], "\"reasoning_effort\":\"minimal\"") && has(srv.bodies[2], "\"max_tokens\":400"));
+}
+
+// A Gemini model that names the thinking level it refuses (gemini-3.8-flash
+// with "minimal") gets the lowest one not yet refused; a generic error with an
+// effort other than "none" is reported, not guessed at.
+TEST(llm_chat_gemini_thinking_levels) {
+    CHECK(net::startup());
+    llm_reset_adjustments();
+    ScriptedServer srv;
+    const uint16_t port = 47192;
+    CHECK(srv.start(port, {
+        gemini_400("Thinking level MINIMAL is not supported for this model. Please retry with other thinking level."),
+        gemini_400("Thinking level NONE is not supported for this model. Please retry with other thinking level."),
+        http_sse("ok"),
+        gemini_400("Request contains an invalid argument."),
+    }));
+    LlmSettings s;
+    s.api_base = "http://127.0.0.1:" + std::to_string(port) + "/v1";
+    s.model = "gemini-3.8-flash";
+    s.top_k = 0;
+    s.reasoning_effort = "minimal";
+    s.reasoning_budget = 1000;
+    std::string out, err;
+    LlmStats st;
+    CHECK(llm_chat(s, {{"user", "hi"}}, nullptr, nullptr, out, err, &st));
+    CHECK(st.adjustments == "reasoning_effort -> none, reasoning_effort -> low");
+    LlmSettings other = s;
+    other.model = "gemini-3.6-flash";
+    other.reasoning_effort = "medium";
+    CHECK(!llm_chat(other, {{"user", "hi"}}, nullptr, nullptr, out, err));
+    srv.stop();
+    CHECK(err == "HTTP 400: Request contains an invalid argument.");
+    CHECK(srv.bodies.size() == 4);
+    if (srv.bodies.size() != 4) return;
+    CHECK(has(srv.bodies[1], "\"reasoning_effort\":\"none\"") && has(srv.bodies[1], "\"max_tokens\":400"));
+    // Gemini's thinking counts against max_tokens: room for it from "low" up.
+    CHECK(has(srv.bodies[2], "\"reasoning_effort\":\"low\"") && has(srv.bodies[2], "\"max_tokens\":1400"));
+    CHECK(has(srv.bodies[3], "\"reasoning_effort\":\"medium\"") && has(srv.bodies[3], "\"max_tokens\":1400"));
+}
+
+// Gemini's model list ("models/..." ids), its wrapped key error, and which
+// environment variable holds the key for which server.
+TEST(llm_gemini_models_and_keys) {
+    CHECK(net::startup());
+    ScriptedServer srv;
+    const uint16_t port = 47191;
+    CHECK(srv.start(port, {
+        http_json("{\"object\":\"list\",\"data\":[{\"id\":\"models/gemini-3.5-flash-lite\",\"object\":\"model\"},"
+                  "{\"id\":\"gemma-4-31b-it\",\"object\":\"model\"}]}"),
+        gemini_400("Please pass a valid API key"),
+    }));
+    LlmSettings s;
+    s.api_base = "http://127.0.0.1:" + std::to_string(port) + "/v1";
+    std::vector<std::string> ids;
+    std::string err;
+    CHECK(llm_list_models(s, ids, err));
+    CHECK(ids == std::vector<std::string>({"gemini-3.5-flash-lite", "gemma-4-31b-it"}));
+    std::string out;
+    s.model = "gemini-3.5-flash-lite";
+    CHECK(!llm_chat(s, {{"user", "hi"}}, nullptr, nullptr, out, err));
+    srv.stop();
+    CHECK(err == "HTTP 400: Please pass a valid API key");
+
+    const char* gemini = "https://generativelanguage.googleapis.com/v1beta/openai";
+    CHECK(llm_is_gemini_api(gemini));
+    CHECK(llm_is_gemini_api("https://generativelanguage.googleapis.com/v1beta/openai/"));
+    CHECK(!llm_is_gemini_api("https://api.openai.com/v1"));
+    CHECK(!llm_is_gemini_api("http://127.0.0.1:1234/v1"));
+    set_env("GEMINI_API_KEY", "gem-key");
+    set_env("LM_API_TOKEN", nullptr);
+    set_env("OPENAI_API_KEY", "sk-key");
+    CHECK(llm_env_api_key(gemini) == "gem-key");
+    CHECK(llm_env_api_key("https://api.openai.com/v1") == "sk-key");
+    set_env("GEMINI_API_KEY", nullptr);
+    CHECK(llm_env_api_key(gemini).empty());  // never another service's key
+    set_env("OPENAI_API_KEY", nullptr);
 }
 
 // A fake OpenAI-compatible server streaming two chunks over chunked SSE.

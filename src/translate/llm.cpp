@@ -1,7 +1,9 @@
 #include "llm.h"
 
+#include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cstdlib>
 #include <map>
 #include <mutex>
 
@@ -26,8 +28,15 @@ std::string lower(std::string s) {
 
 bool starts_with(const std::string& s, const std::string& prefix) { return s.compare(0, prefix.size(), prefix) == 0; }
 
+// The "error" of an error response: {"error": {...}}, or Google's
+// [{"error": {...}}], which Gemini's OpenAI-compatible API sends.
+const Json* error_object(const Json& doc) {
+    if (doc.kind == Json::Array) return doc.items.empty() ? nullptr : doc.items[0].get("error");
+    return doc.get("error");
+}
+
 std::string error_message(const Json& doc) {
-    const Json* e = doc.get("error");
+    const Json* e = error_object(doc);
     if (!e) return std::string();
     if (e->kind == Json::String) return e->s;
     return e->get_string("message", "unknown error");
@@ -60,6 +69,8 @@ struct Compat {
     bool no_temperature = false, no_top_p = false, no_top_k = false, no_repeat_penalty = false;
     bool no_stop = false, no_stream = false, no_stream_options = false, no_reasoning_effort = false;
     std::string effort;  // replaces the configured reasoning_effort
+    std::vector<std::string> rejected_efforts;  // values the model refused, without saying which it takes
+    bool reasoning_in_limit = false;  // hidden reasoning counts against max_tokens as well
 };
 
 std::mutex g_compat_mu;
@@ -85,12 +96,17 @@ bool openai_reasoning_model(std::string model) {
     return false;
 }
 
+// Gemini counts its thinking against max_tokens, which it takes as it is: with
+// the model's default thinking, 40 tokens were all spent before any answer.
+bool gemini_model(const std::string& model) { return lower(model).find("gemini") != std::string::npos; }
+
 Compat load_compat(const LlmSettings& s) {
     std::lock_guard<std::mutex> lock(g_compat_mu);
     auto it = g_compat.find(compat_key(s));
     if (it != g_compat.end()) return it->second;
     Compat c;
-    if (openai_reasoning_model(s.model)) c.completion_tokens = c.no_stop = true;
+    if (openai_reasoning_model(s.model)) c.completion_tokens = c.no_stop = c.reasoning_in_limit = true;
+    if (gemini_model(s.model)) c.reasoning_in_limit = true;
     g_compat.emplace(compat_key(s), c);
     return c;
 }
@@ -116,12 +132,19 @@ std::vector<std::string> supported_values(const std::string& msg) {
 }
 
 // The request fields a 400 error complains about: error.param, the name in
-// "Unsupported parameter: 'x'", or the list in "Unrecognized request
-// argument(s) supplied: x, y" (OpenAI names every unknown field at once).
+// "Unsupported parameter: 'x'", the list in "Unrecognized request
+// argument(s) supplied: x, y" (OpenAI names every unknown field at once), or
+// Google's 'Unknown name "x": Cannot find field.', one line per field.
 std::vector<std::string> rejected_fields(const Json& error) {
     std::string param = error.get_string("param");
     if (!param.empty()) return {param};
     const std::string msg = error.get_string("message");
+    std::vector<std::string> unknown;
+    for (size_t at = msg.find("Unknown name \""); at != std::string::npos; at = msg.find("Unknown name \"", at + 1)) {
+        const size_t open = at + 13, close = msg.find('"', open + 1);
+        if (close != std::string::npos) unknown.push_back(msg.substr(open + 1, close - open - 1));
+    }
+    if (!unknown.empty()) return unknown;
     if (msg.find("nsupported") != std::string::npos) {
         size_t open = msg.find('\'');
         size_t close = open == std::string::npos ? open : msg.find('\'', open + 1);
@@ -189,11 +212,38 @@ bool adapt_field(Compat& c, const LlmSettings& s, const Json& error, const std::
     return false;
 }
 
+// Gemini refuses a reasoning_effort its model doesn't take without naming the
+// field or the values it does take: "Thinking level MINIMAL is not supported
+// for this model.", or, for "none" on a model that always thinks, only
+// "Request contains an invalid argument.".
+bool effort_value_rejected(const Json& error, const std::string& effort) {
+    if (effort.empty()) return false;
+    const std::string msg = error.get_string("message");
+    if (msg.find("hinking level") != std::string::npos && msg.find("not supported") != std::string::npos) return true;
+    return effort == "none" && msg == "Request contains an invalid argument.";
+}
+
+// Moves on to the lowest effort not yet refused, as for OpenAI's list of
+// supported values; without one left, the field is dropped.
+bool next_effort(Compat& c, const LlmSettings& s, std::string& note) {
+    c.rejected_efforts.push_back(effective_effort(s, c));
+    for (const char* e : {"none", "minimal", "low", "medium", "high"}) {
+        if (std::find(c.rejected_efforts.begin(), c.rejected_efforts.end(), e) != c.rejected_efforts.end()) continue;
+        c.effort = e;
+        note = std::string("reasoning_effort -> ") + e;
+        return true;
+    }
+    c.no_reasoning_effort = true;
+    note = "reasoning_effort dropped";
+    return true;
+}
+
 // Adjusts `c` for a 400 response. False if the error names nothing we can
 // change (or nothing new), so the caller reports it instead of retrying.
 bool adapt(Compat& c, const LlmSettings& s, const Json& doc, std::string& note) {
-    const Json* e = doc.get("error");
+    const Json* e = error_object(doc);
     if (!e || e->kind != Json::Object) return false;
+    if (effort_value_rejected(*e, effective_effort(s, c))) return next_effort(c, s, note);
     bool changed = false;
     for (const std::string& field : rejected_fields(*e)) {
         std::string one;
@@ -213,9 +263,11 @@ std::string build_body(const LlmSettings& s, const Compat& c, const std::vector<
     msgs += "]";
     const std::string effort = effective_effort(s, c);
     int limit = s.max_tokens;
-    // Reasoning tokens count against max_completion_tokens: leave room for
-    // them, or a short limit (speaker labels) ends before any visible text.
-    if (c.completion_tokens && effort != "none" && effort != "minimal") limit += s.reasoning_budget;
+    // Reasoning tokens count against the limit (max_completion_tokens, or
+    // Gemini's max_tokens): leave room for them, or a short limit (speaker
+    // labels) ends before any visible text.
+    if ((c.completion_tokens || c.reasoning_in_limit) && effort != "none" && effort != "minimal")
+        limit += s.reasoning_budget;
 
     JsonObjectWriter body;
     body.str("model", s.model).raw("messages", msgs);
@@ -372,9 +424,30 @@ bool llm_list_models(const LlmSettings& s, std::vector<std::string>& ids, std::s
     }
     const Json* data = parsed ? doc.get("data") : nullptr;
     if (data && data->kind == Json::Array) {
-        for (const Json& m : data->items) ids.push_back(m.get_string("id"));
+        for (const Json& m : data->items) {
+            // Gemini lists "models/gemini-3.5-flash-lite" and takes either form.
+            std::string id = m.get_string("id");
+            if (starts_with(id, "models/")) id.erase(0, 7);
+            ids.push_back(id);
+        }
     }
     return true;
+}
+
+bool llm_is_gemini_api(const std::string& api_base) {
+    HttpUrl url;
+    std::string err;
+    return parse_http_url(api_base, url, err) && lower(url.host) == "generativelanguage.googleapis.com";
+}
+
+std::string llm_env_api_key(const std::string& api_base) {
+    const std::vector<const char*> vars = llm_is_gemini_api(api_base) ? std::vector<const char*>{"GEMINI_API_KEY"}
+                                                                      : std::vector<const char*>{"LM_API_TOKEN", "OPENAI_API_KEY"};
+    for (const char* var : vars) {
+        const char* v = std::getenv(var);
+        if (v && *v) return v;
+    }
+    return std::string();
 }
 
 } // namespace vnhook

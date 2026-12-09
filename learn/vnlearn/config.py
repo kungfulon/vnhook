@@ -8,6 +8,8 @@ import tomllib
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
+from .llm import is_gemini_url
+
 DATA_DIR = Path(os.environ.get("VNLEARN_DATA", Path(__file__).resolve().parent.parent / "data"))
 PROFILES_DIR = Path(__file__).resolve().parent / "profiles"
 CUSTOM_PROFILE = "custom"
@@ -19,8 +21,8 @@ _OLD_DEFAULT_NOTES = (
     "Hayakawa Mugi (麦). His polite younger sister: Rikka (六花)."
 )
 
-BACKENDS = ("claude-code", "codex", "anthropic", "openai")
-SECRET_FIELDS = ("anthropic_api_key", "openai_api_key")
+BACKENDS = ("claude-code", "codex", "anthropic", "openai", "gemini")
+SECRET_FIELDS = ("anthropic_api_key", "openai_api_key", "gemini_api_key")
 
 
 @dataclass
@@ -29,7 +31,7 @@ class Settings:
     hook_host: str = "127.0.0.1"
     hook_port: int = 47100
 
-    # LLM backend: claude-code | codex | anthropic | openai (any OpenAI-compatible server).
+    # LLM backend: claude-code | codex | anthropic | openai (any OpenAI-compatible server) | gemini.
     backend: str = "claude-code"
     claude_model: str = "sonnet"          # `claude --model`; aliases like sonnet/opus/haiku work
     codex_model: str = ""                 # `codex exec -m`; empty = Codex's configured default
@@ -38,8 +40,11 @@ class Settings:
     anthropic_api_key: str = ""           # empty: the SDK's own lookup ($ANTHROPIC_API_KEY, `ant auth login`)
     openai_base_url: str = "https://api.openai.com/v1"
     openai_model: str = "gpt-5-mini"
-    openai_api_key: str = ""              # falls back to $OPENAI_API_KEY
+    openai_api_key: str = ""              # falls back to $OPENAI_API_KEY ($GEMINI_API_KEY for Gemini's URL)
     openai_effort: str = ""               # `reasoning_effort`: none | minimal | low | medium | high | xhigh; empty = not sent
+    gemini_model: str = "gemini-3.5-flash-lite"  # fast, and free on the Gemini API's free tier
+    gemini_api_key: str = ""              # falls back to $GEMINI_API_KEY
+    gemini_effort: str = ""               # `reasoning_effort` (which values work depends on the model); empty = its default
     timeout_s: int = 180
 
     # Dictionary display.
@@ -64,7 +69,11 @@ class Settings:
     def api_key(self, provider: str) -> str:
         if provider == "anthropic":
             return self.anthropic_api_key or os.environ.get("ANTHROPIC_API_KEY", "")
-        return self.openai_api_key or os.environ.get("OPENAI_API_KEY", "")
+        if provider == "gemini":
+            return self.gemini_api_key or os.environ.get("GEMINI_API_KEY", "")
+        # Never one service's key to the other's server.
+        env = "GEMINI_API_KEY" if is_gemini_url(self.openai_base_url) else "OPENAI_API_KEY"
+        return self.openai_api_key or os.environ.get(env, "")
 
     def public(self) -> dict:
         """Settings for the browser, with secrets masked."""
@@ -74,6 +83,7 @@ class Settings:
             d[k] = ("•" * 8 + v[-4:]) if len(v) > 8 else ("•" * len(v))
         d["anthropic_api_key_env"] = bool(os.environ.get("ANTHROPIC_API_KEY"))
         d["openai_api_key_env"] = bool(os.environ.get("OPENAI_API_KEY"))
+        d["gemini_api_key_env"] = bool(os.environ.get("GEMINI_API_KEY"))
         return d
 
     def update(self, changes: dict) -> None:

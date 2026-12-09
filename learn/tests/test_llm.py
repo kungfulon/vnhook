@@ -114,6 +114,49 @@ def test_openai_compatible_error_message(monkeypatch):
         asyncio.run(OpenAICompatible("http://x/v1", "m", "", 30).complete("s", "p"))
 
 
+def _gemini_error(message):
+    # The Gemini API wraps its errors in an array.
+    return httpx.Response(400, json=[{"error": {"code": 400, "message": message, "status": "INVALID_ARGUMENT"}}])
+
+
+def test_gemini_errors_are_read(monkeypatch):
+    real = httpx.AsyncClient
+    replies = [_gemini_error("Please pass a valid API key"), _gemini_error("Request contains an invalid argument."),
+               _gemini_error("Thinking level MINIMAL is not supported for this model. Please retry with other thinking level.")]
+    monkeypatch.setattr(httpx, "AsyncClient",
+                        lambda **kw: real(transport=httpx.MockTransport(lambda r: replies.pop(0)), **kw))
+    with pytest.raises(LLMError, match="^HTTP 400: Please pass a valid API key$"):
+        asyncio.run(OpenAICompatible("http://x/v1", "m", "", 30).complete("s", "p"))
+    with pytest.raises(LLMError, match="may not take reasoning effort 'none'"):
+        asyncio.run(OpenAICompatible("http://x/v1", "m", "", 30, "none").complete("s", "p"))
+    with pytest.raises(LLMError, match="MINIMAL is not supported.*may not take reasoning effort 'minimal'"):
+        asyncio.run(OpenAICompatible("http://x/v1", "m", "", 30, "minimal").complete("s", "p"))
+
+
+def test_gemini_backend_and_keys(monkeypatch, tmp_path):
+    from vnlearn.config import Settings
+    from vnlearn.llm import GEMINI_BASE_URL, make_backend
+
+    monkeypatch.setenv("GEMINI_API_KEY", "gem-env")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-env")
+    s = Settings(backend="gemini", gemini_effort="low")
+    b = make_backend(s, tmp_path / "sandbox")
+    assert b.url == GEMINI_BASE_URL + "/chat/completions"
+    assert (b.model, b.api_key, b.effort) == ("gemini-3.5-flash-lite", "gem-env", "low")
+    assert b.label == "Gemini API (gemini-3.5-flash-lite)"
+    s.gemini_api_key = "gem-own"
+    assert make_backend(s, tmp_path / "sandbox").api_key == "gem-own"
+    # The OpenAI-compatible backend pointed at Gemini takes Gemini's key, never OpenAI's.
+    s = Settings(backend="openai", openai_base_url=GEMINI_BASE_URL + "/")
+    assert s.api_key("openai") == "gem-env"
+    monkeypatch.delenv("GEMINI_API_KEY")
+    assert s.api_key("openai") == ""
+    assert Settings().api_key("openai") == "sk-env"
+    # The key is masked for the browser.
+    s = Settings(gemini_api_key="AIzaSyExampleKey1234")
+    assert s.public()["gemini_api_key"].endswith("1234") and "Example" not in s.public()["gemini_api_key"]
+
+
 def _fake_response(text, stop="end_turn"):
     return SimpleNamespace(stop_reason=stop, content=[SimpleNamespace(type="text", text=text)],
                            usage=SimpleNamespace(input_tokens=10, output_tokens=5))

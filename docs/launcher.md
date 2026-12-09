@@ -89,7 +89,8 @@ From a source checkout, a `learn/.venv` set up by hand is used as it is, with
 ## Translating with LibreTranslate
 
 Games without English are translated by a language model (LLM) server by
-default: one you run, such as LM Studio, or an online API. Without one,
+default: one you run, such as LM Studio, or an online API, such as
+[Gemini's free tier](translation.md#gemini-free-tier). Without one,
 [LibreTranslate](https://libretranslate.com) translates on this computer, free
 and offline, with no GPU, account or key. It is rougher than a good model (see
 [translation](translation.md#libretranslate)).

@@ -1208,7 +1208,8 @@ void App::draw_tab_translation(Game& g) {
             }
             changed |= ui::setting_text("Server", g.translate, "api", def_api,
                                         "OpenAI-compatible endpoint: LM Studio's http://127.0.0.1:1234/v1, or e.g. "
-                                        "https://api.openai.com/v1.");
+                                        "https://api.openai.com/v1, or Gemini's (free tier) "
+                                        "https://generativelanguage.googleapis.com/v1beta/openai.");
             {
                 // The key: a password field.
                 ImGui::PushID("api_key");
@@ -1217,7 +1218,8 @@ void App::draw_tab_translation(Game& g) {
                 ImGui::TableNextColumn();
                 ImGui::AlignTextToFramePadding();
                 ImGui::TextUnformatted("API key");
-                ui::help_marker("Empty: the one in Settings, then vnhook-translate.ini, then $LM_API_TOKEN or $OPENAI_API_KEY.");
+                ui::help_marker("Empty: the one in Settings, then vnhook-translate.ini, then $GEMINI_API_KEY for "
+                                "Gemini, or else $LM_API_TOKEN or $OPENAI_API_KEY.");
                 ImGui::TableNextColumn();
                 ImGui::SetNextItemWidth(-FLT_MIN);
                 std::string key = set ? g.translate["api_key"] : std::string();
@@ -1238,7 +1240,8 @@ void App::draw_tab_translation(Game& g) {
                                            {"low", "low"},
                                            {"medium", "medium"},
                                            {"high", "high"}},
-                                          "Reasoning models (gpt-5.x, o-series): the lowest effort is the fastest.");
+                                          "Reasoning models (gpt-5.x, o-series, Gemini): the lowest effort is the "
+                                          "fastest. One the model doesn't take is replaced by the lowest it does.");
             ui::form_label("");
             {
                 const bool running = check_ && !check_->done;
@@ -1254,6 +1257,7 @@ void App::draw_tab_translation(Game& g) {
                     };
                     s.api_base = get("api", def_api);
                     s.api_key = get("api_key", !lib_.settings.api_key.empty() ? lib_.settings.api_key : ini("api_key", ""));
+                    if (s.api_key.empty()) s.api_key = llm_env_api_key(s.api_base);  // as vnhook-translate does
                     s.timeout_ms = 10000;
                     const std::string model = get("model", def_model);
                     std::thread([c, s, model] {
@@ -1558,7 +1562,9 @@ void App::draw_settings() {
         }
 
         ui::form_section("Language model (LLM)");
-        ui::form_label("Server", "Every game's translator uses this unless its Translation tab sets another.");
+        ui::form_label("Server", "Every game's translator uses this unless its Translation tab sets another. An "
+                                 "OpenAI-compatible endpoint: LM Studio's, https://api.openai.com/v1, or Gemini's "
+                                 "(free tier) https://generativelanguage.googleapis.com/v1beta/openai.");
         changed |= ui::input_text("##api", s.api, ini("api", "http://127.0.0.1:1234/v1").c_str());
         ui::form_label("Model");
         changed |= ui::input_text("##model", s.model, ini("model", "the server's").c_str());
@@ -1574,10 +1580,11 @@ void App::draw_settings() {
                 ImGui::EndCombo();
             }
         }
-        ui::form_label("API key", "Saved in the library file. Empty: vnhook-translate.ini's, then $LM_API_TOKEN or "
-                                  "$OPENAI_API_KEY.");
+        ui::form_label("API key", "Saved in the library file. Empty: vnhook-translate.ini's, then $GEMINI_API_KEY "
+                                  "for Gemini, or else $LM_API_TOKEN or $OPENAI_API_KEY.");
         changed |= ImGui::InputTextWithHint("##key", "none", &s.api_key, ImGuiInputTextFlags_Password);
-        ui::form_label("Reasoning effort");
+        ui::form_label("Reasoning effort", "Reasoning models (gpt-5.x, o-series, Gemini): the lowest effort is the "
+                                           "fastest. One the model doesn't take is replaced by the lowest it does.");
         {
             const char* efforts[] = {"", "none", "minimal", "low", "medium", "high"};
             const char* preview = s.reasoning_effort.empty() ? "Server default" : s.reasoning_effort.c_str();
@@ -1604,6 +1611,7 @@ void App::draw_settings() {
                 LlmSettings ls;
                 ls.api_base = !s.api.empty() ? s.api : ini("api", "http://127.0.0.1:1234/v1");
                 ls.api_key = !s.api_key.empty() ? s.api_key : ini("api_key", "");
+                if (ls.api_key.empty()) ls.api_key = llm_env_api_key(ls.api_base);  // as vnhook-translate does
                 ls.timeout_ms = 10000;
                 std::thread([c, ls] {
                     std::string err;

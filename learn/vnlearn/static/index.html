@@ -115,6 +115,7 @@
         <label><input type="radio" name="backend" value="codex"> <b>Codex</b><span>uses your ChatGPT/Codex login (<code>codex exec</code>)</span></label>
         <label><input type="radio" name="backend" value="anthropic"> <b>Anthropic API</b><span>Claude with an API key</span></label>
         <label><input type="radio" name="backend" value="openai"> <b>OpenAI-compatible API</b><span>OpenAI, OpenRouter, LM Studio, Ollama…</span></label>
+        <label><input type="radio" name="backend" value="gemini"> <b>Gemini API</b><span>Google's models with an API key; has a free tier</span></label>
       </div>
       <div class="grid" data-for="claude-code">
         <label>Model <input name="claude_model" placeholder="sonnet, opus, haiku or a full id"></label>
@@ -132,6 +133,11 @@
         <label>Model <input name="openai_model"></label>
         <label>Reasoning effort <select name="openai_effort"><option value="">server default</option><option>none</option><option>minimal</option><option>low</option><option>medium</option><option>high</option><option>xhigh</option></select></label>
         <label>API key <input name="openai_api_key" type="password" autocomplete="off" placeholder="empty = $OPENAI_API_KEY"></label>
+      </div>
+      <div class="grid" data-for="gemini">
+        <label>Model <input name="gemini_model" placeholder="gemini-3.5-flash-lite"></label>
+        <label>Reasoning effort <select name="gemini_effort"><option value="">model default</option><option>none</option><option>minimal</option><option>low</option><option>medium</option><option>high</option></select></label>
+        <label class="wide">API key <input name="gemini_api_key" type="password" autocomplete="off" placeholder="empty = $GEMINI_API_KEY (a free key: aistudio.google.com)"></label>
       </div>
       <div class="row"><button type="button" id="btn-test" class="ghost">Test backend</button><span id="test-result" class="muted small"></span></div>
 

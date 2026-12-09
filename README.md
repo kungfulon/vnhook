@@ -49,7 +49,7 @@ its individual contents are under the
 | [unidic-lite](https://github.com/polm/unidic-lite) | the UniDic 2.1.2 dictionary for MeCab | MIT; UniDic: BSD-3-Clause (or GPL/LGPL) |
 | [FastAPI](https://github.com/fastapi/fastapi) | vnlearn's web server | MIT |
 | [Uvicorn](https://github.com/Kludex/uvicorn) | running that server | BSD-3-Clause |
-| [HTTPX](https://github.com/encode/httpx) | the OpenAI-compatible backend | BSD-3-Clause |
+| [HTTPX](https://github.com/encode/httpx) | the OpenAI-compatible and Gemini API backends | BSD-3-Clause |
 | [Anthropic Python SDK](https://github.com/anthropics/anthropic-sdk-python) | the Anthropic API backend | Apache-2.0 |
 | [pytest](https://github.com/pytest-dev/pytest) | tests | MIT |
 

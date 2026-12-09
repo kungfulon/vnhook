@@ -212,3 +212,54 @@ So the same ini works across models. Measured with OpenAI in December 2026:
 * Hidden reasoning counts against the token limit, so when the effort isn't
   `none`/`minimal`, `reasoning_budget` (default 2048) is added to `max_tokens`.
   A reply cut off before any visible text reports which setting to change.
+
+### Gemini (free tier)
+
+Google's Gemini API has an OpenAI-compatible endpoint and a free tier. Create a
+key in [Google AI Studio](https://aistudio.google.com/apikey).
+
+```
+api = https://generativelanguage.googleapis.com/v1beta/openai
+model = gemini-3.5-flash-lite
+api_key =                  ; or set GEMINI_API_KEY
+reasoning_effort = none
+```
+
+The translator reads `GEMINI_API_KEY` for this server only. It never sends it
+`LM_API_TOKEN` or `OPENAI_API_KEY`, nor the Gemini key to another server. The
+launcher's *Check the server* does the same.
+
+Gemini rejects `top_k`, which is dropped on the first line. Each model takes its
+own reasoning efforts, and its errors don't list them: "Thinking level MINIMAL
+is not supported for this model", or for `none` on a model that always thinks,
+only "Request contains an invalid argument." The translator then tries the
+lowest effort not yet refused (`none`, `minimal`, `low`, ...):
+
+```
+# adjusted request for gemini-3.5-flash-lite: top_k dropped, reasoning_effort -> minimal
+```
+
+Measured on the free tier in December 2026:
+
+| Model | Reasoning efforts | One line |
+|---|---|---|
+| gemini-3.5-flash-lite | `minimal` (its default), `low`; not `none` | 0.6–0.8 s |
+| gemini-3.6-flash | `none`, `minimal`, `low` | 14–60 s |
+| gemini-3.8-flash | `none`; not `minimal` | about 55 s, or HTTP 503 "high demand" |
+
+* Use **gemini-3.5-flash-lite** for playing. On 7 anemoi lines it followed the
+  profile's format rules (`Nii-san`, `"..."`, `...`), and the first line took
+  1.3 s including the two refused requests. The Flash models' wait came from the
+  free tier: with effort `none` they used no thinking tokens and still took
+  almost a minute.
+* Thinking counts against `max_tokens`. With 40 tokens and effort `high`, the
+  reply was empty (`finish_reason: length`); a Flash model's default thinking
+  took about 380 tokens on one line. So for a `gemini` model, as for OpenAI's
+  reasoning models, `reasoning_budget` is added when the effort isn't
+  `none`/`minimal`.
+* The free tier limits requests per minute and per day, per Google Cloud
+  project. Cached lines cost nothing. Google may use free-tier prompts and
+  answers to improve its products; the paid tier's aren't used.
+* `gemini-2.5-flash` and `gemini-2.5-pro` answer new keys with HTTP 404.
+* The model list names models `models/gemini-...`. The translator and launcher
+  drop the `models/`; both forms work in requests.

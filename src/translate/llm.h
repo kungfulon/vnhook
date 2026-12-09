@@ -1,12 +1,14 @@
 // OpenAI-compatible chat completions client (LM Studio, llama.cpp server,
-// Ollama, vLLM, OpenAI, OpenRouter, ...), streaming over server-sent events.
+// Ollama, vLLM, OpenAI, OpenRouter, Google's Gemini API, ...), streaming over
+// server-sent events.
 //
 // Servers differ in which request fields they accept: OpenAI's reasoning
 // models (gpt-5.x, o-series) reject max_tokens, stop and sometimes
-// temperature / top_p, and llama.cpp extensions such as top_k are unknown to
-// OpenAI. When a server rejects a field with HTTP 400, the client adjusts the
-// request (drops the field, or switches to the value or field the error
-// suggests), retries, and remembers the adjustment for that endpoint + model.
+// temperature / top_p, llama.cpp extensions such as top_k are unknown to
+// OpenAI and Gemini, and each Gemini model takes its own reasoning efforts.
+// When a server rejects a field with HTTP 400, the client adjusts the request
+// (drops the field, or switches to the value or field the error suggests),
+// retries, and remembers the adjustment for that endpoint + model.
 #pragma once
 
 #include <functional>
@@ -63,5 +65,14 @@ bool llm_chat(const LlmSettings& s, const std::vector<ChatMessage>& messages,
 // GET {api_base}/models: verifies the server is reachable and the API key is
 // accepted, and returns the model ids it offers.
 bool llm_list_models(const LlmSettings& s, std::vector<std::string>& ids, std::string& err);
+
+// Whether `api_base` is Google's Gemini API
+// (https://generativelanguage.googleapis.com/v1beta/openai).
+bool llm_is_gemini_api(const std::string& api_base);
+
+// The API key the environment holds for `api_base`: $GEMINI_API_KEY for the
+// Gemini API, otherwise $LM_API_TOKEN, then $OPENAI_API_KEY. Empty if unset.
+// Neither kind is sent to the other's server.
+std::string llm_env_api_key(const std::string& api_base);
 
 } // namespace vnhook

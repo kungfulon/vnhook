@@ -52,7 +52,8 @@ run only.
 
 1. Put your LM Studio API token on the `api_key =` line of `vnhook-translate.ini`,
    or set `LM_API_TOKEN`. Leave it empty if LM Studio doesn't require auth.
-   For a hosted API instead, see [Hosted APIs](translation.md#hosted-apis-openai-and-others).
+   For a hosted API instead, see [Hosted APIs](translation.md#hosted-apis-openai-and-others);
+   [Gemini](translation.md#gemini-free-tier) has a free tier.
 2. Start the game, then `vnhook-inject` (attaches to the running `SiglusEngine.exe`).
    For a KiriKiri game, name its program: `vnhook-inject --name ReLieF.exe`.
 3. Run `vnhook-translate`. Lines are translated as they appear. Press **F9** in

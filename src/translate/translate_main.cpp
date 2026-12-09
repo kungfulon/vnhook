@@ -375,9 +375,11 @@ void usage() {
         "  --libretranslate URL  LibreTranslate's server (default http://127.0.0.1:5000)\n"
         "  --libretranslate-key KEY  for a LibreTranslate server that requires one\n"
         "  --api URL          OpenAI-compatible endpoint, http:// or https://\n"
-        "                     (default http://127.0.0.1:1234/v1, e.g. https://api.openai.com/v1)\n"
-        "  --model NAME       model id, e.g. shisa-v2.1-qwen3-8b or gpt-5.4-mini\n"
-        "  --api-key KEY      bearer token (default: $LM_API_TOKEN, then $OPENAI_API_KEY)\n"
+        "                     (default http://127.0.0.1:1234/v1, e.g. https://api.openai.com/v1 or\n"
+        "                     Gemini's https://generativelanguage.googleapis.com/v1beta/openai)\n"
+        "  --model NAME       model id, e.g. shisa-v2.1-qwen3-8b, gpt-5.4-mini or gemini-3.5-flash-lite\n"
+        "  --api-key KEY      bearer token (default: $GEMINI_API_KEY for Gemini, otherwise\n"
+        "                     $LM_API_TOKEN, then $OPENAI_API_KEY)\n"
         "  --reasoning-effort E  reasoning models: none, minimal, low, ... (adjusted to what\n"
         "                     the model accepts; also --reasoning-budget N, --max-tokens N)\n"
         "  --profile FILE     game profile with prompt and glossary (default: generic prompt)\n"
@@ -474,15 +476,7 @@ int main(int argc, char** argv) {
         usage();
         return argc > 1 && (std::strcmp(argv[1], "--help") == 0 || std::strcmp(argv[1], "-h") == 0) ? 0 : 2;
     }
-    if (opt.llm.api_key.empty()) {
-        for (const char* var : {"LM_API_TOKEN", "OPENAI_API_KEY"}) {
-            const char* v = std::getenv(var);
-            if (v && *v) {
-                opt.llm.api_key = v;
-                break;
-            }
-        }
-    }
+    if (opt.llm.api_key.empty()) opt.llm.api_key = llm_env_api_key(opt.llm.api_base);
     const bool libre = opt.engine == "libretranslate";
     if (!libre && opt.engine != "llm") {
         std::fprintf(stderr, "unknown engine '%s': llm or libretranslate\n", opt.engine.c_str());
@@ -546,8 +540,11 @@ int main(int argc, char** argv) {
                   ", cached lines: " + std::to_string(cache.size()) + "\n");
         std::vector<std::string> models;
         if (!llm_list_models(opt.llm, models, err)) {
+            // Gemini answers a missing or wrong key with 400 "Please pass a valid API key".
+            const bool key = err.find("401") != std::string::npos || err.find("API key") != std::string::npos;
+            const char* var = llm_is_gemini_api(opt.llm.api_base) ? "GEMINI_API_KEY" : "LM_API_TOKEN";
             out.write("# warning: LLM server check failed: " + err +
-                      (err.find("401") != std::string::npos ? " (set LM_API_TOKEN or api_key)" : "") + "\n");
+                      (key ? std::string(" (set ") + var + " or api_key)" : std::string()) + "\n");
         } else if (!models.empty() && std::find(models.begin(), models.end(), opt.llm.model) == models.end()) {
             out.write("# warning: the server does not list model '" + opt.llm.model + "'\n");
         }

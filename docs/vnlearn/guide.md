@@ -34,6 +34,7 @@ The AI tutor runs on whichever of these you have:
 | Codex | your ChatGPT/Codex login via `codex exec` | about 16 s |
 | Anthropic API | an API key (`ANTHROPIC_API_KEY` or `ant auth login`) | depends on model/effort |
 | OpenAI-compatible | OpenAI, OpenRouter, LM Studio, Ollama, llama.cpp… | depends on server |
+| Gemini API | an API key (`GEMINI_API_KEY`), free tier from [AI Studio](https://aistudio.google.com/apikey) | about 3 s (gemini-3.5-flash-lite) |
 
 ## Setup
 
@@ -94,6 +95,15 @@ quota, so only do this on a network you trust.
 * **OpenAI-compatible reasoning effort:** left at "server default" it isn't
   sent at all, since some local servers reject unknown fields. Otherwise it goes
   out as `reasoning_effort` (`none`…`xhigh`; which values work depends on the model).
+  An empty API key falls back to `OPENAI_API_KEY`, or to `GEMINI_API_KEY` when
+  the base URL is Gemini's.
+* **Gemini API:** `gemini-3.5-flash-lite` by default. It is fast and free on the
+  free tier, where Google may use the requests to improve its products. In
+  December 2026 it explained a line in about 3 s and a word in about 2 s. The
+  Flash models took up to a minute a request on the free tier. Reasoning effort
+  is left at the model's default; each model takes its own values (3.5
+  Flash-Lite refuses `none`), and the error says when one isn't taken. See
+  [Gemini](../translation.md#gemini-free-tier) for the translator.
 
 Settings, the history, the cache and the deck live in `learn/data/`
 (`settings.json`, `vnlearn.db`). API keys stay in `settings.json` on your

@@ -11,6 +11,17 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
+from urllib.parse import urlparse
+
+# Google's Gemini API, through its OpenAI-compatible endpoint.
+GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
+
+
+def is_gemini_url(url: str) -> bool:
+    try:
+        return (urlparse(url.strip()).hostname or "") == "generativelanguage.googleapis.com"
+    except ValueError:
+        return False
 
 
 class LLMError(Exception):
@@ -65,4 +76,8 @@ def make_backend(settings, sandbox: Path) -> Backend:
         from .openai_api import OpenAICompatible
         return OpenAICompatible(settings.openai_base_url, settings.openai_model, settings.api_key("openai"),
                                 settings.timeout_s, settings.openai_effort)
+    if settings.backend == "gemini":
+        from .openai_api import OpenAICompatible
+        return OpenAICompatible(GEMINI_BASE_URL, settings.gemini_model, settings.api_key("gemini"),
+                                settings.timeout_s, settings.gemini_effort, f"Gemini API ({settings.gemini_model})")
     raise LLMError(f"unknown backend {settings.backend!r}")
