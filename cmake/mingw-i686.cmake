@@ -11,7 +11,10 @@ find_program(_cxx NAMES ${_triple}-g++-posix ${_triple}-g++ REQUIRED)
 find_program(_cc NAMES ${_triple}-gcc-posix ${_triple}-gcc REQUIRED)
 set(CMAKE_CXX_COMPILER ${_cxx})
 set(CMAKE_C_COMPILER ${_cc})
-set(CMAKE_RC_COMPILER ${_triple}-windres)
+# windres sits next to the compiler, which need not be on PATH.
+get_filename_component(_bindir ${_cxx} DIRECTORY)
+find_program(_rc NAMES ${_triple}-windres HINTS ${_bindir} REQUIRED)
+set(CMAKE_RC_COMPILER ${_rc})
 
 set(CMAKE_FIND_ROOT_PATH /usr/${_triple})
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)

@@ -143,25 +143,29 @@ Injected inject(DWORD pid, const std::wstring& dll) {
     return ok ? Injected::Ok : Injected::Failed;
 }
 
+struct WindowSearch {
+    DWORD pid;
+    bool found;
+};
+
+// EnumWindows callback: a lambda would convert to a cdecl pointer, and the
+// 32-bit WNDENUMPROC is stdcall, which only MSVC converts to.
+BOOL CALLBACK find_window(HWND w, LPARAM lp) {
+    auto* s = reinterpret_cast<WindowSearch*>(lp);
+    DWORD owner = 0;
+    GetWindowThreadProcessId(w, &owner);
+    if (owner == s->pid && IsWindowVisible(w) && !GetWindow(w, GW_OWNER)) {
+        s->found = true;
+        return FALSE;
+    }
+    return TRUE;
+}
+
 // True once the process shows a top-level window of its own: by then a
 // Steam game's DRM has unpacked its code.
 bool has_window(DWORD pid) {
-    struct Search {
-        DWORD pid;
-        bool found;
-    } search{pid, false};
-    EnumWindows(
-        [](HWND w, LPARAM lp) -> BOOL {
-            auto* s = reinterpret_cast<Search*>(lp);
-            DWORD owner = 0;
-            GetWindowThreadProcessId(w, &owner);
-            if (owner == s->pid && IsWindowVisible(w) && !GetWindow(w, GW_OWNER)) {
-                s->found = true;
-                return FALSE;
-            }
-            return TRUE;
-        },
-        reinterpret_cast<LPARAM>(&search));
+    WindowSearch search{pid, false};
+    EnumWindows(find_window, reinterpret_cast<LPARAM>(&search));
     return search.found;
 }
 

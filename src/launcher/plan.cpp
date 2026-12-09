@@ -182,7 +182,9 @@ std::string program_path_for_injector(const PlanInput& in, const std::string& pa
 }
 
 std::string venv_python(const std::string& venv, bool windows) {
-    return windows ? fs::join(venv, "Scripts\\python.exe") : fs::join(venv, "bin/python");
+    // Joined part by part: a "\\" inside a part is no separator off Windows.
+    return windows ? fs::join(fs::join(venv, "Scripts"), "python.exe")
+                   : fs::join(fs::join(venv, "bin"), "python");
 }
 
 void plan_translator(const PlanInput& in, Plan& plan) {

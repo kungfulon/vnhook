@@ -1,12 +1,18 @@
 // vnhook-launcher's icon and version information (Windows).
 #include <winver.h>
 
-#ifndef VNHOOK_VERSION
-#  define VNHOOK_VERSION "0.0.0"
+#ifndef VNHOOK_VERSION_MAJOR
 #  define VNHOOK_VERSION_MAJOR 0
 #  define VNHOOK_VERSION_MINOR 0
 #  define VNHOOK_VERSION_PATCH 0
 #endif
+
+// The version string is made here from the numbers: the quotes of a string
+// passed with -D do not survive llvm-windres's command line.
+#define VNHOOK_RC_STR2(x) #x
+#define VNHOOK_RC_STR(x) VNHOOK_RC_STR2(x)
+#define VNHOOK_RC_VERSION \
+    VNHOOK_RC_STR(VNHOOK_VERSION_MAJOR.VNHOOK_VERSION_MINOR.VNHOOK_VERSION_PATCH)
 
 1 ICON "vnhook.ico"
 
@@ -22,12 +28,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "vnhook"
             VALUE "FileDescription", "vnhook game library"
-            VALUE "FileVersion", VNHOOK_VERSION
+            VALUE "FileVersion", VNHOOK_RC_VERSION
             VALUE "InternalName", "vnhook-launcher"
             VALUE "LegalCopyright", "GNU General Public License v3.0"
             VALUE "OriginalFilename", "vnhook-launcher.exe"
             VALUE "ProductName", "vnhook"
-            VALUE "ProductVersion", VNHOOK_VERSION
+            VALUE "ProductVersion", VNHOOK_RC_VERSION
         END
     END
     BLOCK "VarFileInfo"
