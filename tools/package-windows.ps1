@@ -89,9 +89,23 @@ foreach ($f in "vnhook-launcher.exe", "vnhook-translate.exe", "x86\vnhook.dll", 
 }
 
 if (-not $NoZip) {
+    # Not Compress-Archive: Windows PowerShell's writes "\" between folder
+    # names, which the zip format doesn't allow, and unzip on Linux and macOS
+    # then makes files named "vnhook-...\x86\vnhook.dll".
+    Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
     $zip = "$Out.zip"
     if (Test-Path $zip) { Remove-Item -Force $zip }
-    Compress-Archive -Path $Out -DestinationPath $zip
+    $top = Split-Path -Leaf $Out
+    $archive = [System.IO.Compression.ZipFile]::Open($zip, [System.IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($file in Get-ChildItem -Path $Out -Recurse -File | Sort-Object FullName) {
+            $entry = "$top/" + $file.FullName.Substring($Out.Length + 1).Replace("\", "/")
+            [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                $archive, $file.FullName, $entry, [System.IO.Compression.CompressionLevel]::Optimal)
+        }
+    } finally {
+        $archive.Dispose()
+    }
     Write-Host "== $zip"
 }
 Write-Host "== done: $Out"
