@@ -25,7 +25,9 @@ Client → hook (shown in the overlay if `seq` is still on screen):
 * `scene`/`line` identify the message (scene number and read-flag index) and
   are stable across playthroughs. They are `-1` if unavailable. KiriKiri has
   no scene numbers: there `scene` is `-1`, `line` is the line in the scenario
-  file and `storage` names the file (`"storage":"script/1_5.ks"`).
+  file and `storage` names the file (`"storage":"script/1_5.ks"`). Koi x Shin
+  Ai Kanojo has `scene` -1 and `line` the message's number in its string
+  table (`TEXT.DAT`).
 * `index` counts options within one choice menu.
 * `official` is the game's own translation, for games that ship one (Aokana,
   Senren＊Banka, Riddle Joker, Summer Pockets REFLECTION BLUE): `text` and

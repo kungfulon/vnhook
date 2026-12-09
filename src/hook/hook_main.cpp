@@ -15,6 +15,7 @@
 #  include "aokana.h"
 #  include "kirikiri.h"
 #  include "mono.h"
+#  include "pal.h"
 #  include "siglus.h"
 #endif
 
@@ -124,6 +125,13 @@ void hook_main() {
         pending.errors.push_back("hooks not installed yet: waiting for the game's scripts");
         set_hello(pending);
         install_aokana_hooks(*out, parse_official_overlay(cfg["overlay_language"]), finish);
+    } else if (is_pal()) {
+        // Koi x Shin Ai Kanojo. The overlay waits for Pal.dll to start.
+        InstallReport pending;
+        pending.engine = "PAL";
+        pending.errors.push_back("hooks not installed yet: waiting for Pal.dll");
+        set_hello(pending);
+        install_pal_hooks(*out, finish);
     } else {
         finish(install_siglus_hooks(*out));
     }

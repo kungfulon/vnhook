@@ -7,8 +7,8 @@ a study companion, follows along in a web page with furigana, a dictionary and
 an AI tutor. Games that ship an official English translation need no
 translator: their English appears in the game and under each line in vnlearn.
 
-It supports games on SiglusEngine, KiriKiri (KAG and Yuzusoft's engine), Unity
-and Prototype's LUCA System: see [Supported games](docs/games.md).
+It supports games on SiglusEngine, KiriKiri (KAG and Yuzusoft's engine), Unity,
+Prototype's LUCA System and AMUSE CRAFT's PAL: see [Supported games](docs/games.md).
 
 Start with [Getting started](docs/getting-started.md); the rest is in
 [docs](docs/README.md).

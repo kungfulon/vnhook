@@ -19,7 +19,8 @@ overlay_width = 0.78
 overlay_anchor = bottom     ; panel's bottom edge at overlay_y (or top edge with "top")
 overlay_y =                 ; empty: above the game's message window and name plate
                             ; (0.70 anemoi, 0.65 Re:LieF, 0.67 Aokana,
-                            ; 0.70 Summer Pockets REFLECTION BLUE)
+                            ; 0.70 Summer Pockets REFLECTION BLUE,
+                            ; 0.72 Koi x Shin Ai Kanojo)
 overlay_opacity = 0.75
 overlay_toggle_key = F9     ; F1-F24, a letter/digit, 0x.., or none
 overlay_language = auto     ; Aokana, Summer Pockets REFLECTION BLUE: the panel shows

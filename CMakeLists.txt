@@ -85,8 +85,8 @@ add_custom_command(TARGET vnhook-translate POST_BUILD
   VERBATIM)
 
 # --- hook DLL + injector: Windows (runs under Wine as well) ------------------
-# The 32-bit build hooks SiglusEngine, KiriKiri and Aokana; the 64-bit build
-# (a separate build tree) hooks Summer Pockets REFLECTION BLUE.
+# The 32-bit build hooks SiglusEngine, KiriKiri, Aokana and the PAL engine; the
+# 64-bit build (a separate build tree) hooks Summer Pockets REFLECTION BLUE.
 set(VNHOOK_HOOK_SHARED
   src/hook/dllmain.cpp
   src/hook/frame_limit.cpp
@@ -109,12 +109,14 @@ if(VNHOOK_X86_WIN32)
     src/hook/message.cpp
     src/hook/mono.cpp
     src/hook/overlay_d3d9.cpp
+    src/hook/pal.cpp
+    src/hook/pal_text.cpp
     src/hook/scn_text.cpp
     src/hook/siglus.cpp
     src/hook/tjs.cpp)
 elseif(VNHOOK_X64_WIN32)
-  message(STATUS "64-bit build: vnhook.dll hooks Summer Pockets REFLECTION BLUE. SiglusEngine, KiriKiri and "
-                 "Aokana are 32-bit: configure another build tree with `-A Win32` (MSVC) or an i686 MinGW toolchain.")
+  message(STATUS "64-bit build: vnhook.dll hooks Summer Pockets REFLECTION BLUE. SiglusEngine, KiriKiri, Aokana "
+                 "and PAL are 32-bit: configure another build tree with `-A Win32` (MSVC) or an i686 MinGW toolchain.")
   set(VNHOOK_HOOK_CORE
     src/hook/callhook_x64.cpp
     src/hook/platform_win32.cpp)
@@ -163,12 +165,14 @@ if(VNHOOK_BUILD_TESTS)
     tests/test_aokana_text.cpp
     tests/test_scn_text.cpp
     tests/test_luca_text.cpp
+    tests/test_pal_text.cpp
     src/hook/aokana_text.cpp
     src/hook/frame_limit.cpp
     src/hook/kag_text.cpp
     src/hook/luca_text.cpp
     src/hook/message.cpp
     src/hook/overlay.cpp
+    src/hook/pal_text.cpp
     src/hook/scn_text.cpp)
   if(VNHOOK_X86_WIN32)
     list(APPEND VNHOOK_TEST_SOURCES tests/test_callhook.cpp ${VNHOOK_HOOK_CORE})

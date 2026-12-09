@@ -16,6 +16,8 @@ struct Range {
 
 // Executable sections of the host program image (not of this DLL).
 std::vector<Range> main_code_ranges(std::string& err);
+// Executable sections of a loaded module (from loaded_module()).
+std::vector<Range> module_code_ranges(void* module, std::string& err);
 // The whole mapped image of the host program (headers and all sections).
 Range main_image();
 // File name (UTF-8) of the host program, e.g. "SiglusEngine.exe".
@@ -27,6 +29,11 @@ std::string get_env(const char* name);
 void* loaded_module(const char* name);
 // An exported function or variable of a loaded module, or nullptr.
 void* module_symbol(void* module, const char* name);
+
+// The system's code page for programs that aren't Unicode (1252, 932, ...).
+unsigned ansi_code_page();
+// Text in a code page (932 for Shift-JIS) as UTF-16; "" if it isn't valid.
+std::u16string decode_code_page(const char* s, size_t n, unsigned code_page);
 
 void* alloc_exec(size_t size);
 // Executable memory within 2 GB of `target` (reachable by a rel32 jump from

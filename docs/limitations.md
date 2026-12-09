@@ -22,6 +22,14 @@
   script only puts in the backlog (226 lines). Menus list every option, also
   one the game hides until a condition is met. Lines come with `scene` and
   `line` -1.
+* Koi x Shin Ai Kanojo: only the DMM download edition on Windows was tested,
+  with the game's program taken out of its SoftDenchi launcher. Started
+  through the launcher, the game runs as a second process that the launcher
+  extracts; that is untested. Lines come with `scene` -1 and `line` the
+  message's number in the game's string table. On a system that isn't set to
+  Japanese the hook must be in the game before its first line (see
+  [the engine notes](engines/pal.md#locale)), and the window title stays
+  garbled.
 * Even the 14B misreads some lines: puns (馬だけに), insults with imagery
   (トナカイ野郎, "reindeer jerk"), and some omitted subjects (先に行っているわ is
   "I'll go on ahead"). Clean-up can't fix those. Delete `cache/anemoi.jsonl`

@@ -8,19 +8,20 @@
 | Senren＊Banka (Steam) | KiriKiri Z (Yuzusoft's scene files) | the game's official translation, which the game shows with the Japanese |
 | Riddle Joker (Steam) | KiriKiri Z (Yuzusoft's scene files) | the same as Senren＊Banka |
 | Summer Pockets REFLECTION BLUE (Steam) | LUCA System, 64-bit | the game's official translation, in the overlay beside the Japanese |
+| 恋×シンアイ彼女 (Koi x Shin Ai Kanojo, DMM download) | AMUSE CRAFT's PAL | LLM translation in the overlay |
 
 vnlearn works with all of them and has a game profile for each, so its tutor
-knows the setting and the cast. Aokana, the Yuzusoft games and Summer Pockets
-REFLECTION BLUE were tested on Windows only.
+knows the setting and the cast. Aokana, the Yuzusoft games, Summer Pockets
+REFLECTION BLUE and Koi x Shin Ai Kanojo were tested on Windows only.
 
 The hook recognizes engines, not titles, so other games may work too. Other
 SiglusEngine builds are located by byte signatures. Other KiriKiri games work
 if they run their scenario on KAG (set their macro names in `vnhook.ini`, see
 [KiriKiri](engines/kirikiri.md)) or play Yuzusoft's scene files. The 64-bit
 hook looks for Summer Pockets REFLECTION BLUE's code; other LUCA System games
-may share it, but none were tried. If something
-doesn't, `vnhook.log` says which hook failed; see also
-[Limitations](limitations.md).
+may share it, but none were tried. The same goes for Koi x Shin Ai Kanojo's
+code and other games on the PAL engine. If something doesn't, `vnhook.log`
+says which hook failed; see also [Limitations](limitations.md).
 
 ## anemoi
 
@@ -69,3 +70,18 @@ English; it follows the game's left+right click switch. The opening
 narration and a few other lines outside the message window aren't captured
 (see [Limitations](limitations.md)).
 How the hook works: [Summer Pockets REFLECTION BLUE](engines/luca.md).
+
+## Koi x Shin Ai Kanojo
+
+恋×シンアイ彼女, Us:track, the DMM download edition (`koikake.exe` 1.15.0.0).
+There is no official English, so lines go to the translator:
+`vnhook-inject --launch D:\Games\koikake\koikake.exe`, then
+`vnhook-translate --profile profiles/koikake.ini`; or
+`tools\play-windows.cmd -Game koikake -Exe D:\Games\koikake\koikake.exe`.
+On Windows set to a language other than Japanese the game crashes on its
+first line by itself; the hook fixes that (no Locale Emulator needed), so
+start the game through the injector, or inject it at the title screen. The
+DMM release starts the game through SoftDenchi's launcher; vnhook was tested
+on the game's own program, taken out of it (see
+[Limitations](limitations.md)).
+How the hook works: [Koi x Shin Ai Kanojo](engines/pal.md).

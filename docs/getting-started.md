@@ -22,9 +22,9 @@ cd build\bin\Release
 
 ### 64-bit games
 
-SiglusEngine, KiriKiri and Aokana are 32-bit. Summer Pockets REFLECTION BLUE is
-64-bit and needs a 64-bit `vnhook.dll` and `vnhook-inject`, from a second
-build tree:
+SiglusEngine, KiriKiri, Aokana and Koi x Shin Ai Kanojo are 32-bit. Summer
+Pockets REFLECTION BLUE is 64-bit and needs a 64-bit `vnhook.dll` and
+`vnhook-inject`, from a second build tree:
 
 ```
 cmake -S . -B build64 -A x64
@@ -55,9 +55,16 @@ sub text language), so there is no panel and no translator:
 `vnhook-inject --name SenrenBanka.exe` and [vnlearn](vnlearn/guide.md) are all
 it takes. Riddle Joker is the same, with `--name RiddleJoker.exe`.
 
+Koi x Shin Ai Kanojo isn't on Steam: start it through the injector,
+`vnhook-inject --launch D:\Games\koikake\koikake.exe`, then run
+`vnhook-translate --profile profiles/koikake.ini`. On Windows set to a
+language other than Japanese, the game needs the hook in place before its
+first line (see [Supported games](games.md#koi-x-shin-ai-kanojo)).
+
 The model and profile in `vnhook-translate.ini` default to
 `shisa-v2.1-unphi4-14b-i1` (see [Model](translation.md#model)) and `profiles/anemoi.ini`. For
-Re:LieF, set `profile = profiles/relief.ini` (or pass `--profile`). Rebuilding refreshes
+Re:LieF, set `profile = profiles/relief.ini`, and for Koi x Shin Ai Kanojo
+`profiles/koikake.ini` (or pass `--profile`). Rebuilding refreshes
 `profiles/` but never overwrites your edited `.ini` files.
 
 `tools\play-windows.cmd` does steps 2 and 3 and starts [vnlearn](vnlearn/guide.md).
@@ -65,7 +72,7 @@ It attaches to the running game, or starts Re:LieF through Steam, injects the
 hook, and opens the vnlearn page (setting vnlearn up on first use). Then it
 runs the translator with the game's profile in that window. Closing the game
 stops the translator and vnlearn, and Ctrl-C stops them while the game keeps
-running. Options: `-Game anemoi`, `-Game aokana`, `-Game senren`, `-Game riddlejoker`, `-Game sprb` (the last four: no translator; `sprb` uses `build64`), `-Exe PATH` to launch a non-Steam game,
+running. Options: `-Game anemoi`, `-Game koikake` (with `-Exe PATH` unless it is running), `-Game aokana`, `-Game senren`, `-Game riddlejoker`, `-Game sprb` (the last four: no translator; `sprb` uses `build64`), `-Exe PATH` to launch a non-Steam game,
 `-Model`, `-Config`, `-NoTranslator`, `-NoLearn`. Logs and transcripts go to
 `%LOCALAPPDATA%\vnhook\logs`.
 

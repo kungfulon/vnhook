@@ -75,17 +75,17 @@ LRESULT CALLBACK call_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
 
 } // namespace
 
-std::vector<Range> main_code_ranges(std::string& err) {
+std::vector<Range> module_code_ranges(void* module, std::string& err) {
     std::vector<Range> out;
-    auto* base = reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr));
+    auto* base = static_cast<uint8_t*>(module);
     auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(base);
     if (!base || dos->e_magic != IMAGE_DOS_SIGNATURE) {
-        err = "main module has no DOS header";
+        err = "module has no DOS header";
         return out;
     }
     auto* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
     if (nt->Signature != IMAGE_NT_SIGNATURE) {
-        err = "main module has no NT header";
+        err = "module has no NT header";
         return out;
     }
     const size_t image_size = nt->OptionalHeader.SizeOfImage;
@@ -98,7 +98,13 @@ std::vector<Range> main_code_ranges(std::string& err) {
         if (va + sz > image_size) sz = image_size - va;
         out.push_back({base + va, sz});
     }
-    if (out.empty()) err = "main module has no executable section";
+    if (out.empty()) err = "module has no executable section";
+    return out;
+}
+
+std::vector<Range> main_code_ranges(std::string& err) {
+    std::vector<Range> out = module_code_ranges(GetModuleHandleW(nullptr), err);
+    if (out.empty()) err = "main " + err;
     return out;
 }
 
@@ -135,6 +141,19 @@ void* loaded_module(const char* name) {
 
 void* module_symbol(void* module, const char* name) {
     return module ? reinterpret_cast<void*>(GetProcAddress(static_cast<HMODULE>(module), name)) : nullptr;
+}
+
+unsigned ansi_code_page() {
+    return GetACP();
+}
+
+std::u16string decode_code_page(const char* s, size_t n, unsigned code_page) {
+    if (n == 0) return {};
+    const int len = MultiByteToWideChar(code_page, 0, s, static_cast<int>(n), nullptr, 0);
+    if (len <= 0) return {};
+    std::u16string out(static_cast<size_t>(len), u'\0');
+    MultiByteToWideChar(code_page, 0, s, static_cast<int>(n), reinterpret_cast<wchar_t*>(&out[0]), len);
+    return out;
 }
 
 void* alloc_exec(size_t size) {
