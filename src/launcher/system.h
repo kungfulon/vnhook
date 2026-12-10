@@ -29,6 +29,7 @@ std::string steam_root_from_os();
 // A program on the PATH, as a full path, or "".
 std::string find_program(const std::string& name);
 int64_t unix_time();
+long current_pid();  // the launcher's process id
 
 bool open_url(const std::string& url);  // steam://, http(s)://
 bool open_folder(const std::string& dir);
@@ -78,6 +79,28 @@ public:
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
+};
+
+// A local stream to another program on this computer: a named pipe
+// (\\.\pipe\name) on Windows, a Unix domain socket elsewhere. Used from one
+// thread at a time.
+class LocalPipe {
+public:
+    LocalPipe();
+    ~LocalPipe();  // closes it
+    LocalPipe(const LocalPipe&) = delete;
+    LocalPipe& operator=(const LocalPipe&) = delete;
+
+    bool connect(const std::string& path);  // false if nothing listens there
+    bool is_open() const;
+    bool write_all(const std::string& data);
+    // Waits up to `timeout_ms` (0: doesn't wait) for data. >0: bytes read,
+    // 0: nothing yet, <0: closed or an error (it is closed then).
+    int read(char* buf, size_t len, int timeout_ms);
+    void close();
+
+private:
+    intptr_t h_;
 };
 
 // Starts a program on its own (a game): no output captured, not stopped with the launcher.

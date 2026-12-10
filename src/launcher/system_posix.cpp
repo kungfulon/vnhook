@@ -1,6 +1,9 @@
 // macOS and Linux implementation of system.h.
 #include <fcntl.h>
+#include <poll.h>
 #include <pwd.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <signal.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -182,6 +185,76 @@ std::string find_program(const std::string& name) {
 
 int64_t unix_time() {
     return static_cast<int64_t>(std::time(nullptr));
+}
+
+long current_pid() {
+    return static_cast<long>(getpid());
+}
+
+LocalPipe::LocalPipe() : h_(-1) {}
+LocalPipe::~LocalPipe() { close(); }
+
+bool LocalPipe::connect(const std::string& path) {
+    close();
+    sockaddr_un addr{};
+    if (path.size() >= sizeof(addr.sun_path)) return false;
+    addr.sun_family = AF_UNIX;
+    std::memcpy(addr.sun_path, path.c_str(), path.size() + 1);
+    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd < 0) return false;
+    fcntl(fd, F_SETFD, FD_CLOEXEC);
+#ifdef SO_NOSIGPIPE
+    int one = 1;
+    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+#endif
+    if (::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
+        ::close(fd);
+        return false;
+    }
+    h_ = fd;
+    return true;
+}
+
+bool LocalPipe::is_open() const { return h_ >= 0; }
+
+bool LocalPipe::write_all(const std::string& data) {
+    if (h_ < 0) return false;
+#ifdef MSG_NOSIGNAL
+    const int flags = MSG_NOSIGNAL;
+#else
+    const int flags = 0;
+#endif
+    size_t off = 0;
+    while (off < data.size()) {
+        ssize_t n = send(static_cast<int>(h_), data.data() + off, data.size() - off, flags);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) {
+            close();
+            return false;
+        }
+        off += static_cast<size_t>(n);
+    }
+    return true;
+}
+
+int LocalPipe::read(char* buf, size_t len, int timeout_ms) {
+    if (h_ < 0) return -1;
+    pollfd p{static_cast<int>(h_), POLLIN, 0};
+    int r = poll(&p, 1, timeout_ms);
+    if (r == 0) return 0;
+    if (r < 0) return errno == EINTR ? 0 : (close(), -1);
+    ssize_t n = recv(static_cast<int>(h_), buf, len, 0);
+    if (n < 0 && (errno == EINTR || errno == EAGAIN)) return 0;
+    if (n <= 0) {
+        close();
+        return -1;
+    }
+    return static_cast<int>(n);
+}
+
+void LocalPipe::close() {
+    if (h_ >= 0) ::close(static_cast<int>(h_));
+    h_ = -1;
 }
 
 bool open_url(const std::string& url) {

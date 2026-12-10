@@ -7,6 +7,7 @@
 #include <shlobj.h>
 #include <shobjidl.h>
 
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
@@ -209,6 +210,67 @@ std::string find_program(const std::string& name) {
 
 int64_t unix_time() {
     return static_cast<int64_t>(std::time(nullptr));
+}
+
+long current_pid() {
+    return static_cast<long>(GetCurrentProcessId());
+}
+
+LocalPipe::LocalPipe() : h_(-1) {}
+LocalPipe::~LocalPipe() { close(); }
+
+bool LocalPipe::connect(const std::string& path) {
+    close();
+    HANDLE h = CreateFileW(wide(path).c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    h_ = reinterpret_cast<intptr_t>(h);
+    return true;
+}
+
+bool LocalPipe::is_open() const { return h_ != -1; }
+
+bool LocalPipe::write_all(const std::string& data) {
+    if (h_ == -1) return false;
+    size_t off = 0;
+    while (off < data.size()) {
+        DWORD n = 0;
+        if (!WriteFile(reinterpret_cast<HANDLE>(h_), data.data() + off, static_cast<DWORD>(data.size() - off), &n,
+                       nullptr) ||
+            n == 0) {
+            close();
+            return false;
+        }
+        off += n;
+    }
+    return true;
+}
+
+int LocalPipe::read(char* buf, size_t len, int timeout_ms) {
+    if (h_ == -1) return -1;
+    HANDLE h = reinterpret_cast<HANDLE>(h_);
+    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+    for (;;) {
+        DWORD avail = 0;
+        if (!PeekNamedPipe(h, nullptr, 0, nullptr, &avail, nullptr)) {
+            close();
+            return -1;
+        }
+        if (avail > 0) {
+            DWORD n = 0;
+            if (!ReadFile(h, buf, static_cast<DWORD>(std::min<size_t>(len, avail)), &n, nullptr) || n == 0) {
+                close();
+                return -1;
+            }
+            return static_cast<int>(n);
+        }
+        if (std::chrono::steady_clock::now() >= until) return 0;
+        Sleep(10);
+    }
+}
+
+void LocalPipe::close() {
+    if (h_ != -1) CloseHandle(reinterpret_cast<HANDLE>(h_));
+    h_ = -1;
 }
 
 bool open_url(const std::string& url) {

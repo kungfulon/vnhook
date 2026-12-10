@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "components.h"
+#include "discord.h"
 #include "images.h"
 #include "library.h"
 #include "py_install.h"
@@ -61,6 +62,7 @@ private:
     void stop_playing();
     void poll_session();
     std::shared_ptr<SessionLog> log_for(const std::string& id);
+    void poll_discord();  // shows the playing game on Discord, or nothing
 
     // vnlearn and LibreTranslate, which are optional: installed only when the
     // user chooses to.
@@ -111,6 +113,7 @@ private:
 
     std::shared_ptr<LearnServer> learn_;
     std::unique_ptr<Session> session_;
+    DiscordPresence discord_;
     bool session_accounted_ = true;  // its play time is in the library
     std::map<std::string, std::shared_ptr<SessionLog>> logs_;
     bool select_log_tab_ = false;

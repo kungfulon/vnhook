@@ -50,6 +50,9 @@ struct Game {
     // Wine (macOS, Linux): the wine program and prefix; "" for the global ones.
     std::string wine, wineprefix;
 
+    Toggle discord = Toggle::Auto;  // Discord Rich Presence; Auto: on unless it is a Steam game
+    std::string discord_image;      // the picture Discord shows (an https:// URL); "" for Steam's cover
+
     int64_t added = 0;        // Unix time
     int64_t last_played = 0;  // Unix time, 0 = never
     int64_t play_seconds = 0;
@@ -76,6 +79,9 @@ struct Settings {
     std::string python;      // for installing vnlearn and LibreTranslate; "" finds one
 
     std::string wine, wineprefix;  // macOS, Linux
+
+    bool discord = true;            // show the game being played on Discord (a game may say otherwise)
+    std::string discord_client_id;  // the Discord application it shows as; "" for vnhook's
 
     std::string sort = "recent";  // recent | title
 };

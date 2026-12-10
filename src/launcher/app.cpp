@@ -170,6 +170,7 @@ void App::shutdown() {
     for (ExtraState& x : extras_) x.install.reset();  // stops an installation
     if (save_due_ > 0) save_now();
     session_.reset();
+    discord_.clear();
     if (learn_) learn_->stop();
     images_.clear();
 }
@@ -426,11 +427,22 @@ void App::poll_session() {
     }
 }
 
+void App::poll_discord() {
+    const Game* g = session_ && session_->active() ? lib_.find(session_->game_id()) : nullptr;
+    const int64_t since = g ? session_->playing_since() : 0;
+    const std::string client_id = discord_client_id(lib_.settings);
+    if (g && since > 0 && discord_enabled(*g, lib_.settings) && !client_id.empty())
+        discord_.set(client_id, discord_activity(*g, since));
+    else
+        discord_.clear();
+}
+
 // --- frame ------------------------------------------------------------------------
 
 void App::frame() {
     images_.update();
     poll_session();
+    poll_discord();
     learn_->poll();
     poll_installs();
     install_drawn_ = false;
@@ -1030,6 +1042,28 @@ void App::draw_tab_game(Game& g) {
             ui::form_label("Cover image", "Shown in the library. Steam games use Steam's.");
             changed |= ui::path_input("cover", g.cover, "none", false, "Choose a cover image", kImageFilter);
         }
+
+        ui::form_section("Discord");
+        ui::form_label("Show on Discord", "Rich Presence: your Discord profile says you're playing this game, and "
+                                          "for how long. Steam games often show on their own.");
+        {
+            const bool steam = g.source == Source::Steam;
+            const std::string auto_label = !lib_.settings.discord ? std::string("Automatic (no, from Settings)")
+                                           : steam               ? std::string("Automatic (no: a Steam game)")
+                                                                 : std::string("Automatic (yes)");
+            const char* labels[] = {auto_label.c_str(), "Show this game", "Don't show this game"};
+            int t = static_cast<int>(g.discord);
+            if (ImGui::Combo("##discord", &t, labels, 3)) {
+                g.discord = static_cast<Toggle>(t);
+                changed = true;
+            }
+        }
+        ImGui::BeginDisabled(!discord_enabled(g, lib_.settings));
+        ui::form_label("Picture", "An https:// address of an image Discord shows next to the game, e.g. its cover "
+                                  "on VNDB. Empty: Steam's cover for Steam games, none for others.");
+        changed |= ui::input_text("##discordimg", g.discord_image,
+                                  g.steam_app ? "Steam's cover" : "none (https://...)");
+        ImGui::EndDisabled();
 
         if (!sys::kWindows) {
             ui::form_section("Wine");
@@ -1804,6 +1838,33 @@ void App::draw_settings() {
             ui::form_label("Wine prefix");
             changed |= ui::path_input("prefix", s.wineprefix, "~/.wine", true, "Choose the Wine prefix");
         }
+
+        ui::form_section("Discord");
+        ui::form_label("Show what you play", "Rich Presence: while a game plays, your Discord profile shows its "
+                                             "title and for how long. Needs the Discord app running on this "
+                                             "computer. On for games that aren't on Steam; a game's page can say "
+                                             "otherwise.");
+        changed |= ImGui::Checkbox("##discord", &s.discord);
+        if (s.discord) {
+            const auto st = discord_.state();
+            const std::string err = discord_.error();
+            ImGui::SameLine(0, em());
+            if (discord_client_id(s).empty())
+                ui::text_colored(color::kWarn, "Needs a Discord application id (below)");
+            else if (st == DiscordPresence::State::Failed || !err.empty())
+                ui::text_colored(color::kError, err.empty() ? "Failed" : err.c_str());
+            else if (st != DiscordPresence::State::Off)
+                ui::text_colored(st == DiscordPresence::State::Connected ? color::kGood : color::kDim,
+                                 st == DiscordPresence::State::Connected ? "\xE2\x97\x8F shown on Discord"
+                                                                         : "Waiting for Discord to run");
+        }
+        ui::form_label("Application id", "The Discord application the presence uses (from discord.com/developers). "
+                                         "One is enough for every game: Discord shows the game's title instead of "
+                                         "its name. Its art's names can be used as pictures. Empty: vnhook's.");
+        ImGui::BeginDisabled(!s.discord);
+        changed |= ui::input_text("##discordid", s.discord_client_id,
+                                  *kDiscordClientId ? "vnhook's" : "none set (a number)", ImGuiInputTextFlags_CharsDecimal);
+        ImGui::EndDisabled();
 
         ui::form_section("Data");
         ui::form_label("Library and logs",

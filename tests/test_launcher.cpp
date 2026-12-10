@@ -8,6 +8,7 @@
 #include "../src/common/config.h"
 #include "../src/common/json.h"
 #include "../src/launcher/components.h"
+#include "../src/launcher/discord.h"
 #include "../src/launcher/fs.h"
 #include "../src/launcher/gameinfo.h"
 #include "../src/launcher/library.h"
@@ -220,6 +221,8 @@ TEST(library_roundtrip) {
     lib.settings.libre_key = "secret";
     lib.settings.libre_port = 9001;
     lib.settings.libre_requested = true;
+    lib.settings.discord = false;
+    lib.settings.discord_client_id = "1234567890";
     Game g;
     g.id = "aokana";
     g.title = "Aokana";
@@ -235,6 +238,8 @@ TEST(library_roundtrip) {
     g.translate["model"] = "m";
     g.learn = Toggle::On;
     g.learn_profile = "aokana";
+    g.discord = Toggle::On;
+    g.discord_image = "https://example.org/aokana.jpg";
     g.last_played = 1796751295;
     g.play_seconds = 3600;
     lib.games.push_back(g);
@@ -249,6 +254,7 @@ TEST(library_roundtrip) {
     CHECK(back.settings.model == "gpt-5.4-mini" && !back.settings.learn && back.settings.learn_port == 9000);
     CHECK(back.settings.learn_requested && back.settings.learn_at_launch);
     CHECK(back.settings.engine == "libretranslate" && back.settings.libre_url == "http://192.168.1.20:5000");
+    CHECK(!back.settings.discord && back.settings.discord_client_id == "1234567890");
     CHECK(back.settings.libre_key == "secret" && back.settings.libre_port == 9001 && back.settings.libre_requested);
     CHECK(back.games.size() == 2);
     if (back.games.size() == 2) {
@@ -257,6 +263,8 @@ TEST(library_roundtrip) {
         CHECK(a.bits == 32 && a.start == StartMode::Launch && a.translator == Toggle::Off && a.learn == Toggle::On);
         CHECK(a.hook.at("overlay_font_size") == "0.040" && a.translate.at("model") == "m");
         CHECK(a.last_played == 1796751295 && a.play_seconds == 3600);
+        CHECK(a.discord == Toggle::On && a.discord_image == g.discord_image);
+        CHECK(back.games[1].discord == Toggle::Auto);
         CHECK(back.games[1].id == "koi-x-shin-ai-kanojo");
     }
     CHECK(back.unique_id("aokana") == "aokana-2");
@@ -687,4 +695,83 @@ TEST(plan_translates_with_libretranslate) {
     CHECK(p.translator && !p.libre && !has(p.translate.argv, "--engine") && after(p.translate.argv, "--model") == "gpt-5.4-mini");
     g.translate["engine"] = "nonsense";
     CHECK(effective_engine(g, i.s) == "libretranslate");
+}
+
+TEST(discord_frames_and_activity) {
+    const std::string f = discord_frame(DiscordOp::Handshake, "{\"v\":1}");
+    CHECK(f.size() == 8 + 7 && f[0] == 0 && f[4] == 7 && f[5] == 0 && f.substr(8) == "{\"v\":1}");
+
+    // Frames split across reads, and two in one read.
+    DiscordFrameReader r;
+    const std::string two = discord_frame(DiscordOp::Frame, "{\"evt\":\"READY\"}") + discord_frame(DiscordOp::Ping, "{}");
+    DiscordOp op;
+    std::string json;
+    r.feed(two.data(), 5);
+    CHECK(!r.next(op, json));
+    r.feed(two.data() + 5, two.size() - 5);
+    CHECK(r.next(op, json) && op == DiscordOp::Frame && json == "{\"evt\":\"READY\"}");
+    CHECK(r.next(op, json) && op == DiscordOp::Ping && json == "{}");
+    CHECK(!r.next(op, json) && !r.bad());
+    DiscordFrameReader junk;
+    junk.feed("\x09\0\0\0\0\0\0\0", 8);
+    CHECK(!junk.next(op, json) && junk.bad());
+
+    Json hs;
+    CHECK(json_parse(discord_handshake_json("42"), hs) && hs.get_number("v") == 1 && hs.get_string("client_id") == "42");
+
+    Settings s;
+    Game local;
+    local.title = "\xE3\x82\xA2\xE3\x83\x8D\xE3\x83\xA2\xE3\x82\xA4";  // アネモイ
+    local.exe = "C:\\Games\\anemoi\\anemoi.exe";
+    Game steam;
+    steam.title = "Aokana";
+    steam.source = Source::Steam;
+    steam.steam_app = 1044620;
+    CHECK(discord_enabled(local, s) && !discord_enabled(steam, s));
+    steam.discord = Toggle::On;
+    local.discord = Toggle::Off;
+    CHECK(!discord_enabled(local, s) && discord_enabled(steam, s));
+    s.discord = false;
+    CHECK(!discord_enabled(steam, s));
+    CHECK(discord_client_id(s) == kDiscordClientId);
+    s.discord_client_id = "99";
+    CHECK(discord_client_id(s) == "99");
+
+    const DiscordActivity a = discord_activity(steam, 1796751295);
+    CHECK(a.name == "Aokana" && a.details.empty() && a.state.empty() && a.start == 1796751295 && a.large_image == steam_cover_url(1044620));
+    local.title.clear();
+    CHECK(discord_activity(local, 1).name == "anemoi.exe" && discord_activity(local, 1).large_image.empty());
+    local.discord_image = "https://example.org/c.jpg";
+    CHECK(discord_activity(local, 1).large_image == "https://example.org/c.jpg");
+
+    Json set;
+    CHECK(json_parse(discord_set_activity_json(321, &a, "7"), set));
+    CHECK(set.get_string("cmd") == "SET_ACTIVITY" && set.get_string("nonce") == "7");
+    const Json* args = set.get("args");
+    const Json* act = args ? args->get("activity") : nullptr;
+    CHECK(args && args->get_number("pid") == 321 && act);
+    if (act) {
+        CHECK(act->get_string("name") == "Aokana" && act->get_number("type", -1) == 0);
+        CHECK(!act->get("details") && !act->get("state"));
+        const Json* ts = act->get("timestamps");
+        CHECK(ts && ts->get_number("start") == 1796751295000.0);
+        const Json* assets = act->get("assets");
+        CHECK(assets && assets->get_string("large_image") == a.large_image);
+    }
+    Json cleared;
+    CHECK(json_parse(discord_set_activity_json(321, nullptr, "8"), cleared) && cleared.get("args") &&
+          !cleared.get("args")->get("activity"));
+    // Discord's limit is 128 characters.
+    DiscordActivity long_title;
+    for (int i = 0; i < 200; ++i) long_title.name += "\xE3\x81\x82";
+    Json lt;
+    CHECK(json_parse(discord_set_activity_json(1, &long_title, "9"), lt));
+    CHECK(lt.get("args")->get("activity")->get_string("name").size() == 128 * 3);
+
+    const auto win = discord_ipc_paths(true, {});
+    CHECK(win.size() == 10 && win[0] == "\\\\.\\pipe\\discord-ipc-0");
+    const auto unix_paths = discord_ipc_paths(false, {"/run/user/1000/", "/tmp", "/tmp"});
+    CHECK(unix_paths.size() == 10 * 2 * 4 && unix_paths[0] == "/run/user/1000/discord-ipc-0");
+    CHECK(std::find(unix_paths.begin(), unix_paths.end(), "/tmp/app/com.discordapp.Discord/discord-ipc-3") !=
+          unix_paths.end());
 }

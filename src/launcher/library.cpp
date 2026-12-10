@@ -136,6 +136,8 @@ Json game_json(const Game& g) {
     o.set("learn_profile", str(g.learn_profile));
     if (!g.wine.empty()) o.set("wine", str(g.wine));
     if (!g.wineprefix.empty()) o.set("wineprefix", str(g.wineprefix));
+    o.set("discord", str(toggle_name(g.discord)));
+    if (!g.discord_image.empty()) o.set("discord_image", str(g.discord_image));
     o.set("added", num(static_cast<double>(g.added)));
     o.set("last_played", num(static_cast<double>(g.last_played)));
     o.set("play_seconds", num(static_cast<double>(g.play_seconds)));
@@ -164,6 +166,8 @@ Game game_from(const Json& o) {
     g.learn_profile = o.get_string("learn_profile");
     g.wine = o.get_string("wine");
     g.wineprefix = o.get_string("wineprefix");
+    g.discord = parse_toggle(o.get_string("discord"));
+    g.discord_image = o.get_string("discord_image");
     g.added = static_cast<int64_t>(o.get_number("added", 0));
     g.last_played = static_cast<int64_t>(o.get_number("last_played", 0));
     g.play_seconds = static_cast<int64_t>(o.get_number("play_seconds", 0));
@@ -196,6 +200,8 @@ Json settings_json(const Settings& s) {
     o.set("python", str(s.python));
     o.set("wine", str(s.wine));
     o.set("wineprefix", str(s.wineprefix));
+    o.set("discord", Json::make_bool(s.discord));
+    o.set("discord_client_id", str(s.discord_client_id));
     o.set("sort", str(s.sort));
     return o;
 }
@@ -228,6 +234,8 @@ Settings settings_from(const Json& o) {
     s.python = o.get_string("python");
     s.wine = o.get_string("wine");
     s.wineprefix = o.get_string("wineprefix");
+    s.discord = o.get_bool("discord", true);
+    s.discord_client_id = o.get_string("discord_client_id");
     s.sort = o.get_string("sort", "recent");
     return s;
 }

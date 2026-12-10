@@ -35,6 +35,7 @@ src/launcher/   vnhook-launcher, the game library (Dear ImGui):
                 components.*    finding the hook, translator, profiles and vnlearn
                 plan.*          a game + settings -> the commands to run (portable, tested)
                 session.*       runs a plan: injector, translator, vnlearn; the log
+                discord.*       Discord Rich Presence: its IPC protocol and the connection
                 system.h        processes, dialogs, paths: system_win32.cpp, system_posix.cpp
                 app.*, widgets.*, images.*   the window's contents
                 main_win32.cpp  Win32 + Direct3D 11; main_glfw.cpp GLFW + OpenGL 3

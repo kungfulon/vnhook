@@ -54,6 +54,8 @@ vnlearn isn't part of the session: once started, it keeps running after STOP
 or after the game closes, until you quit the launcher, so its Dictionary page
 and the game's lines stay at hand. See [vnlearn](#vnlearn) below.
 
+While a game plays, your Discord profile can say so: see [Discord](#discord).
+
 The **Log** tab shows what the launcher, the injector, the translator,
 LibreTranslate and vnlearn print, and is also written to `logs/session-<game>-<time>.log` in the
 data folder. If something doesn't start, the reason is there.
@@ -78,6 +80,30 @@ A vnlearn already running on its port (started by hand, say) is used as it
 is. The launcher doesn't close it.
 What vnlearn prints goes to `logs/vnlearn-<time>.log`, and also to the
 playing game's Log tab.
+
+## Discord
+
+While a game plays, the launcher shows it on your Discord profile (Rich
+Presence): *Playing* and the game's title, and for how long. It is on for games that aren't on Steam, which have no presence of their
+own; Steam games often show by themselves, so they don't unless their page
+says so. Under Wine this is the only way Discord sees a game at all: the
+launcher runs natively, beside Discord.
+
+It needs the Discord app running on this computer (started before or after the
+game; the launcher finds it within seconds), and talks to it through its local
+`discord-ipc` socket (a named pipe on Windows); nothing goes over the network
+from the launcher. Stopping, closing the game or quitting the launcher takes
+the presence off.
+
+* **Settings > Discord**: *Show what you play* turns it off for every game,
+  and shows whether it is on Discord now. *Application id* is the Discord
+  application it shows as (made at
+  [discord.com/developers](https://discord.com/developers/applications)).
+  One serves every game: Discord shows each game's title in place of the
+  application's name.
+* **A game's Game tab > Discord**: *Show on Discord* (automatic, always or
+  never) and a *Picture*: an `https://` address of an image, such as the
+  game's cover on VNDB. Steam games use Steam's cover.
 
 ## Installing vnlearn
 
@@ -148,7 +174,8 @@ default is what the installed `vnhook.ini` or `vnhook-translate.ini` says.
 
 * **Game**: title, program and its arguments, how it starts, 32- or 64-bit
   (normally read from the program), the known game it is, a cover image (Steam
-  games use Steam's), and for Wine its Wine program and prefix.
+  games use Steam's), whether it shows on [Discord](#discord) and with which
+  picture, and for Wine its Wine program and prefix.
 * **Overlay**: the [panel](overlay.md) the hook draws (fonts, text size,
   width, position, opacity, the show/hide key, which language it shows), the
   frame limiter, KAG macro names for other KiriKiri games, the hook's port.
@@ -167,7 +194,8 @@ profiles and vnlearn are (found by themselves; see below), the default
 translation engine, the language model's server, model and key,
 LibreTranslate's installation, server and port, vnlearn's port, when it
 starts and whether it opens its page, whether it is installed, the Python to install vnlearn and
-LibreTranslate with, and on macOS and Linux the Wine program and prefix.
+LibreTranslate with, [Discord](#discord), and on macOS and Linux the Wine
+program and prefix.
 *Check the server* lists the models the server offers, or checks that a
 LibreTranslate server translates Japanese to English.
 

@@ -164,6 +164,7 @@ if(WIN32)
 endif()
 add_library(vnhook_launcher_core STATIC
   src/launcher/components.cpp
+  src/launcher/discord.cpp
   src/launcher/fs.cpp
   src/launcher/gameinfo.cpp
   src/launcher/library.cpp
