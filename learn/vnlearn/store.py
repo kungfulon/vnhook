@@ -1,5 +1,5 @@
 """SQLite persistence: the reading history, AI explanations, chats, the
-vocabulary deck and the known-word list."""
+vocabulary deck, the known-word list and the word counts."""
 from __future__ import annotations
 
 import csv
@@ -15,7 +15,8 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS line(
     id INTEGER PRIMARY KEY, seq INTEGER, kind TEXT, name TEXT, text TEXT,
     scene INTEGER, line_no INTEGER, created REAL,
-    official TEXT NOT NULL DEFAULT '', official_name TEXT NOT NULL DEFAULT '');
+    official TEXT NOT NULL DEFAULT '', official_name TEXT NOT NULL DEFAULT '',
+    game TEXT NOT NULL DEFAULT '', words_v INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS explanation(
     key TEXT PRIMARY KEY, kind TEXT, backend TEXT, result TEXT, created REAL);
 CREATE TABLE IF NOT EXISTS chat(
@@ -25,12 +26,26 @@ CREATE TABLE IF NOT EXISTS deck(
     id INTEGER PRIMARY KEY, word TEXT, reading TEXT, meaning TEXT, sentence TEXT,
     translation TEXT, note TEXT, line_id INTEGER, created REAL, UNIQUE(word, sentence));
 CREATE TABLE IF NOT EXISTS known(lemma TEXT PRIMARY KEY, created REAL);
+CREATE TABLE IF NOT EXISTS line_word(
+    line_id INTEGER NOT NULL, lemma TEXT NOT NULL, reading TEXT NOT NULL, pos TEXT NOT NULL, kana INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS line_word_line ON line_word(line_id);
 """
 
 # Columns added since the first release, for databases created before them.
+# `game` is the game profile a line was read under; `words_v` the version of
+# the analysis that counted its words (nlp.COUNT_VERSION), 0 for not yet.
 MIGRATIONS = {
-    "line": [("official", "TEXT NOT NULL DEFAULT ''"), ("official_name", "TEXT NOT NULL DEFAULT ''")],
+    "line": [("official", "TEXT NOT NULL DEFAULT ''"), ("official_name", "TEXT NOT NULL DEFAULT ''"),
+             ("game", "TEXT NOT NULL DEFAULT ''"), ("words_v", "INTEGER NOT NULL DEFAULT 0")],
 }
+
+# The word counter's view of the text: the counted words of one game's lines,
+# or of every game's (:game NULL). A line the game shows again (a replayed
+# scene, a menu) counts once per game.
+SCRIPT_WORDS = """
+WITH script AS (SELECT MIN(id) AS id FROM line WHERE :game IS NULL OR game = :game GROUP BY game, kind, text),
+occ AS (SELECT w.* FROM line_word w JOIN script s ON s.id = w.line_id)
+"""
 
 
 def text_key(*parts: str) -> str:
@@ -58,23 +73,32 @@ class Store:
             self._con.commit()
             return cur
 
-    def _all(self, sql: str, args: tuple = ()) -> list[dict]:
+    def _all(self, sql: str, args: tuple | dict = ()) -> list[dict]:
         with self._lock:
             return [dict(r) for r in self._con.execute(sql, args).fetchall()]
 
     # --- lines --------------------------------------------------------------
     def add_line(self, kind: str, name: str, text: str, seq: int = -1, scene: int = -1, line_no: int = -1,
-                 official: str = "", official_name: str = "") -> int:
-        """`official` is the game's own translation of the line, when it ships one."""
+                 official: str = "", official_name: str = "", game: str = "") -> int:
+        """`official` is the game's own translation of the line, when it ships one;
+        `game` the game profile it is read under (Settings.game_id)."""
         cur = self._exec(
-            "INSERT INTO line(seq, kind, name, text, scene, line_no, created, official, official_name) "
-            "VALUES(?,?,?,?,?,?,?,?,?)",
-            (seq, kind, name, text, scene, line_no, time.time(), official, official_name),
+            "INSERT INTO line(seq, kind, name, text, scene, line_no, created, official, official_name, game) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (seq, kind, name, text, scene, line_no, time.time(), official, official_name, game),
         )
         return int(cur.lastrowid)
 
     def update_line_text(self, line_id: int, text: str, seq: int) -> None:
-        self._exec("UPDATE line SET text=?, seq=? WHERE id=?", (text, seq, line_id))
+        """The words it had are counted again (see lines_to_count)."""
+        self._exec("UPDATE line SET text=?, seq=?, words_v=0 WHERE id=?", (text, seq, line_id))
+
+    def lines_by_id(self, ids: set[int] | list[int]) -> dict[int, dict]:
+        ids = list(ids)
+        if not ids:
+            return {}
+        rows = self._all(f"SELECT * FROM line WHERE id IN ({','.join('?' * len(ids))})", tuple(ids))
+        return {r["id"]: r for r in rows}
 
     def line(self, line_id: int) -> dict | None:
         rows = self._all("SELECT * FROM line WHERE id=?", (line_id,))
@@ -156,3 +180,57 @@ class Store:
             else:
                 self._con.executemany("DELETE FROM known WHERE lemma=?", [(l,) for l in lemmas])
             self._con.commit()
+
+    # --- word counts ----------------------------------------------------------
+    def lines_to_count(self, version: int, limit: int = 200) -> list[dict]:
+        """Lines whose words aren't counted yet, or were counted by another
+        version of the analysis: those from before the word counter, and
+        those whose text changed."""
+        return self._all("SELECT id, text FROM line WHERE words_v<>? ORDER BY id LIMIT ?", (version, limit))
+
+    def save_words(self, counted: dict[int, list[tuple]], version: int) -> None:
+        """Replaces the counted words of each line id: (lemma, reading, part of
+        speech, written in kana), as nlp.counted_words gives them."""
+        with self._lock:
+            for line_id, words in counted.items():
+                self._con.execute("DELETE FROM line_word WHERE line_id=?", (line_id,))
+                self._con.executemany("INSERT INTO line_word VALUES(?,?,?,?,?)",
+                                      [(line_id, lemma, reading, pos, int(kana)) for lemma, reading, pos, kana in words])
+                self._con.execute("UPDATE line SET words_v=? WHERE id=?", (version, line_id))
+            self._con.commit()
+
+    def word_games(self) -> list[dict]:
+        """The games lines were read under, most recently played first:
+        {"id", "lines"}, counting a line shown again once."""
+        return self._all("SELECT game AS id, COUNT(DISTINCT kind || char(31) || text) AS lines FROM line "
+                         "GROUP BY game ORDER BY MAX(id) DESC")
+
+    def word_stats(self, game: str | None = None) -> dict:
+        """Totals for one game (None: every game): lines, words (every
+        occurrence), distinct_words, and how many of each are known. A word is
+        a lemma with its reading and part of speech (the adverb そう is not
+        the そう of 美味しそう); known words are known by lemma."""
+        return self._all(SCRIPT_WORDS + """,
+            freq AS (SELECT lemma, COUNT(*) AS count FROM occ GROUP BY lemma, reading, pos),
+            marked AS (SELECT count, lemma IN (SELECT lemma FROM known) AS known FROM freq)
+            SELECT (SELECT COUNT(*) FROM script) AS lines, COALESCE(SUM(count), 0) AS words,
+                   COUNT(*) AS distinct_words, COALESCE(SUM(count * known), 0) AS known_words,
+                   COALESCE(SUM(known), 0) AS known_distinct
+            FROM marked""", {"game": game})[0]
+
+    def word_frequency(self, game: str | None = None, hide_known: bool = False, limit: int = 100,
+                       offset: int = 0) -> list[dict]:
+        """Words by how often they occur, most frequent first (then by first
+        appearance): lemma, reading, pos, count, kana (occurrences written
+        without kanji), first_line, rank and running (the occurrences of this
+        word and every one ranked above it) over all words, known included,
+        and whether it is known."""
+        return self._all(SCRIPT_WORDS + """,
+            freq AS (SELECT lemma, reading, pos, COUNT(*) AS count, SUM(kana) AS kana,
+                            MIN(line_id) AS first_line FROM occ GROUP BY lemma, reading, pos),
+            ranked AS (SELECT *, ROW_NUMBER() OVER w AS rank, SUM(count) OVER w AS running FROM freq
+                       WINDOW w AS (ORDER BY count DESC, first_line, lemma, reading, pos ROWS UNBOUNDED PRECEDING))
+            SELECT ranked.*, lemma IN (SELECT lemma FROM known) AS known FROM ranked
+            WHERE NOT (:hide AND lemma IN (SELECT lemma FROM known))
+            ORDER BY rank LIMIT :limit OFFSET :offset""",
+            {"game": game, "hide": hide_known, "limit": limit, "offset": offset})

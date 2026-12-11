@@ -13,6 +13,7 @@
   <nav class="tabs" role="tablist">
     <button class="tab active" data-tab="study">Study</button>
     <button class="tab" data-tab="dict" title="Look up a word (/)">Dictionary</button>
+    <button class="tab" data-tab="words" title="How often each word comes up in the game">Words</button>
     <button class="tab" data-tab="deck">Deck <span id="deck-count" class="count"></span></button>
     <button class="tab" data-tab="settings">Settings</button>
   </nav>
@@ -101,6 +102,26 @@
         <p class="placeholder">Conjugated forms work too: 食べさせられた finds 食べる. Press / anywhere to search.</p>
       </div>
     </div>
+  </section>
+
+  <!-- WORDS ------------------------------------------------------------------->
+  <section id="tab-words" class="tab-page">
+    <article class="card">
+      <div class="words-head">
+        <h3>Word frequency</h3>
+        <select id="words-game" aria-label="Game"></select>
+        <span class="spacer"></span>
+        <label class="toggle"><input type="checkbox" id="words-hide-known"> Hide known words</label>
+      </div>
+      <p id="words-stats" class="muted small"></p>
+      <table class="words">
+        <thead><tr><th class="num">#</th><th>Word</th><th>Meaning · first seen in</th><th class="num">Count</th>
+          <th class="num" title="How much of the text this word and every word above it make up">Coverage</th><th></th></tr></thead>
+        <tbody id="words-body"></tbody>
+      </table>
+      <p id="words-empty" class="placeholder" hidden></p>
+      <div class="row"><button id="words-more" class="ghost" hidden>Show more</button></div>
+    </article>
   </section>
 
   <!-- DECK ------------------------------------------------------------------->

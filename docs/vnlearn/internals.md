@@ -33,6 +33,17 @@ vnhook.dll ──TCP──▶ feed.py ──▶ store.py (SQLite) ──▶ serv
   where the meaning decides (銀行 ngân **hàng** vs 旅行 lữ **hành**, 少女 **thiếu**
   vs 少数 **thiểu**) have word-level entries. Kun'yomi words (町 まち) get the
   kanji's main reading.
+* Word counts: as a line comes in, `nlp.counted_words` takes its content
+  words from the analysis, and `store.py` keeps them in `line_word` (lemma,
+  reading, part of speech, written in kana) next to the line's `game` (the
+  profile, `Settings.game_id`). The Words page is one SQL query: each distinct
+  line text counts once per game, and window functions give the rank and the
+  running total for coverage. A line counted by another analysis
+  (`line.words_v` isn't `nlp.COUNT_VERSION`: history from before the counter,
+  or a message whose text grew) is counted again, a batch at a time, when the
+  page asks. Bump `COUNT_VERSION` when the analysis changes which words a line
+  has. `Analyzer.meaning` takes the JMdict entry and senses of the word's part
+  of speech, so the conjunction で reads "so, therefore", not 出 or the particle.
 * `tutor.py` holds the prompts. The system prompt carries your level, language
   and game notes; each request includes the previous few lines for context. The
   schemas are strict JSON, so every backend can enforce them.
@@ -43,5 +54,5 @@ vnhook.dll ──TCP──▶ feed.py ──▶ store.py (SQLite) ──▶ serv
 * `llm/anthropic_api.py` uses the official SDK with `output_config.format`.
   `llm/openai_api.py` sends `response_format: json_schema`.
 
-Tests, from `learn/`: `.venv/Scripts/python.exe -m pytest` (87 tests: analysis, dictionary search, Hán Việt, storage, each
+Tests, from `learn/`: `.venv/Scripts/python.exe -m pytest` (91 tests: analysis, dictionary search, Hán Việt, storage, word counts, each
 backend against a fake, the HTTP API, the feed, game profiles).

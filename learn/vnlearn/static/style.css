@@ -44,7 +44,7 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: .9em; backgrou
 .brand { font-weight: 700; letter-spacing: .3px; display: flex; align-items: center; gap: 8px; }
 .logo { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: var(--accent); color: var(--accent-ink); font-family: var(--jp); }
 .tabs { display: flex; gap: 4px; }
-.tab { background: none; border: 0; padding: 6px 12px; border-radius: 8px; color: var(--muted); cursor: pointer; }
+.tab { background: none; border: 0; padding: 6px 12px; border-radius: 8px; color: var(--muted); cursor: pointer; white-space: nowrap; }
 .tab.active { background: var(--panel-2); color: var(--text); }
 .count { color: var(--accent); font-size: 12px; }
 .status { margin-left: auto; display: flex; align-items: center; gap: 7px; font-size: 13px; white-space: nowrap; overflow: hidden; }
@@ -185,14 +185,22 @@ button.add.done { color: var(--green); border-color: var(--green); }
 .dict-group .entry .forms .add { margin-left: auto; font-family: var(--ui); }
 .dict-group .entry .common { margin-left: 2px; }
 
-/* deck */
-.deck-head { display: flex; align-items: center; gap: 10px; }
-.deck-head h3 { margin: 0; }
-table.deck { width: 100%; border-collapse: collapse; margin-top: 10px; }
-table.deck th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--line); }
-table.deck td { padding: 8px; border-bottom: 1px dashed var(--line); vertical-align: top; }
-table.deck td.jp, table.deck td .jp { font-family: var(--jp); }
+/* deck and word frequency */
+.deck-head, .words-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.deck-head h3, .words-head h3 { margin: 0; }
+.words-head select { background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; max-width: 100%; }
+table.deck, table.words { width: 100%; border-collapse: collapse; margin-top: 10px; }
+table.deck th, table.words th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+table.deck td, table.words td { padding: 8px; border-bottom: 1px dashed var(--line); vertical-align: top; }
+table.deck td.jp, table.deck td .jp, table.words .jp { font-family: var(--jp); }
 table.deck b { color: var(--accent); }
+table.words .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.words .word { font-family: var(--jp); font-size: 18px; color: var(--text); text-align: left; }
+table.words .word:hover { color: var(--accent); }
+table.words tr.known .word { color: var(--muted); }
+table.words .notes { white-space: nowrap; }
+table.words .ex { display: block; max-width: 56ch; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12.5px; }
+table.words td.acts { text-align: right; white-space: nowrap; }
 
 /* settings */
 .settings { max-width: 820px; }

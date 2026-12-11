@@ -238,3 +238,45 @@ def test_dictionary_search_api(env):
     assert r["groups"][0]["kind"] == "deinflected"
     assert r["groups"][0]["entries"][0]["kana"][0] == "たべる"
     assert "id=\"tab-dict\"" in client.get("/").text
+
+
+def test_words_count_what_the_game_shows(env, tmp_path):
+    client, app, _, settings = env
+    Store(tmp_path / "v.db").add_line("text", "", "猫だ")  # from before the word counter: counted on request
+    settings.game_profile = "relief"
+    feed(client, app, {"type": "text", "name": "", "text": "猫が鳴いた"})
+    feed(client, app, {"type": "text", "name": "", "text": "犬がいる"})
+    feed(client, app, {"type": "text", "name": "", "text": "猫が鳴いた"})  # shown again: counted once
+    feed(client, app, {"type": "choice", "index": 0, "text": "猫を見る"})
+    feed(client, app, {"type": "text", "name": "", "text": "鳥"})
+    feed(client, app, {"type": "text", "name": "", "text": "鳥が飛ぶ", "update": True})  # counted again
+
+    r = client.get("/api/words").json()  # the game being played
+    assert r["game"] == "relief"
+    assert [(g["id"], g["title"], g["lines"]) for g in r["games"]] == [
+        ("relief", "Re:LieF ~Shin'ainaru Anata e~", 4), ("", "Earlier lines (no game recorded)", 1)]
+    counts = {w["lemma"]: w["count"] for w in r["words"]}
+    assert counts == {"猫": 2, "鳴く": 1, "犬": 1, "居る": 1, "見る": 1, "鳥": 1, "飛ぶ": 1}
+    cat = r["words"][0]
+    assert (cat["word"], cat["rank"], cat["example"]["text"]) == ("猫", 1, "猫が鳴いた")
+    assert next(w for w in r["words"] if w["lemma"] == "居る")["word"] == "いる"  # as the game writes it
+    assert r["stats"]["words"] == 8 and r["total"] == 7
+    if DB.exists():
+        assert cat["meaning"].startswith("cat")
+
+    assert {w["lemma"]: w["count"] for w in client.get("/api/words", params={"game": "*"}).json()["words"]}["猫"] == 3
+    assert [w["lemma"] for w in client.get("/api/words", params={"game": ""}).json()["words"]] == ["猫"]
+    assert client.get("/api/words", params={"game": "gone"}).json()["game"] == "relief"
+
+    client.post("/api/known", json={"lemmas": ["猫"], "known": True})
+    r = client.get("/api/words", params={"hide_known": True, "limit": 2}).json()
+    assert "猫" not in [w["lemma"] for w in r["words"]] and len(r["words"]) == 2 and r["total"] == 6
+    assert r["stats"]["known_words"] == 2
+
+    settings.game_profile = "custom"
+    settings.game_title = "My game"
+    feed(client, app, {"type": "text", "name": "", "text": "犬だ"})
+    r = client.get("/api/words").json()
+    assert r["game"] == "custom:My game" and r["games"][0]["title"] == "My game"
+    assert [w["lemma"] for w in r["words"]] == ["犬"]
+    assert 'id="tab-words"' in client.get("/").text

@@ -22,6 +22,9 @@ web page:
   English or Hán Việt. Conjugated forms are taken back to the dictionary form
   (食べさせられた → 食べる), a phrase is split into words, and longer words that
   start with the query are listed too.
+* **Word counts:** the Words page ranks the words of the game's text by how
+  often they come up, with their meanings and how much of the text they cover,
+  so you can learn the ones that matter most for the game first.
 * **Study tools:** mark known words, so unknown ones stay underlined; a
   vocabulary deck that keeps each word's sentence and translation; Anki export.
 * **Official translations:** for a game that ships one (Aokana, Senren＊Banka, Riddle Joker, Summer Pockets REFLECTION BLUE), its English
@@ -88,6 +91,25 @@ Without the game, paste a line under "Paste a line manually".
 Each result has **+ Deck** (the card gets no sentence). The word panel's
 **Dictionary** button opens the page on that word, and `#dict=<word>` links
 straight to a search. Recent searches stay in your browser.
+
+**Words** counts the words in the lines the game has shown you, by dictionary
+form (食べた and 食べない both count as 食べる), and lists them by how often they
+come up. It counts what you have read so far, not the game's whole script.
+
+* Only content words count: nouns, verbs, adjectives, adverbs and the like,
+  not particles, verb endings or numbers. A word the game mostly writes in
+  kana is listed that way (する, with 為る beside it).
+* **Coverage** is how much of the text the words down to that row make up: if
+  row 300 says 80%, the 300 most frequent words are four words in five of the
+  text. The line above the list says how much of it the words you know cover.
+* Each line is filed under the game selected under Settings → **Game** when it
+  came; the launcher selects it for a known game. The page shows the game
+  being played; choose another, or **All games**, above the list. Lines from
+  before vnlearn counted words are under "Earlier lines".
+* A line the game shows again (a scene played again, a menu) counts once.
+* Each word has **Mark known** and **+ Deck** (the card takes the line the word
+  first appeared in); click the word to look it up. **Hide known words** keeps
+  the others numbered by their place among all words.
 
 `python -m vnlearn --host 0.0.0.0` serves the page to other devices, e.g. a
 tablet next to your screen. Anyone on that network can then spend your AI

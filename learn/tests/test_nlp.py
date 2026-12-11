@@ -4,7 +4,7 @@ import pytest
 
 from vnlearn.dictionary import Dictionary
 from vnlearn.hanviet import HanViet
-from vnlearn.nlp import Analyzer, furigana, kata_to_hira, strip_game_ruby
+from vnlearn.nlp import Analyzer, counted_words, furigana, kata_to_hira, strip_game_ruby
 
 DB = Path(__file__).resolve().parent.parent / "data" / "jmdict.db"
 KDB = DB.with_name("kanji.db")
@@ -143,3 +143,20 @@ def test_search_by_hanviet(analyzer):
     groups = analyzer.search("thuyết minh")
     assert [g["kind"] for g in groups] == ["hanviet"]  # Vietnamese letters: no English or romaji search
     assert hanviet("xyzzy") == []
+
+
+def test_counted_words_are_content_words(analyzer):
+    words = analyzer.analyze("「俺は３回、町にある店へ行った」")["words"]
+    # No particles, auxiliaries, punctuation or numbers (３回); ある is written in kana.
+    assert counted_words(words) == [("俺", "おれ", "pronoun", False), ("町", "まち", "noun", False),
+                                    ("有る", "ある", "verb", True), ("店", "みせ", "noun", False),
+                                    ("行く", "いく", "verb", False)]
+
+
+@pytest.mark.skipif(not DB.exists(), reason="dictionary not built")
+def test_meaning_follows_the_part_of_speech(analyzer):
+    assert analyzer.meaning("で", "で", "conjunction").startswith("so, therefore")  # not 出, nor the particle
+    assert analyzer.meaning("そう", "そう", "adverb").startswith("in that way")  # 然う, the 37th entry
+    assert analyzer.meaning("そう", "そう", "na-adjective").startswith("appearing that")
+    assert analyzer.meaning("為る", "する", "verb").startswith("to do")
+    assert analyzer.meaning("ニッタ", "にった", "noun") == ""

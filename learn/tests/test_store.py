@@ -54,6 +54,40 @@ def test_official_translation_and_older_databases(tmp_path):
     con.close()
     s = Store(path)
     assert s.line(1)["official"] == "" and s.line(1)["official_name"] == ""
+    assert s.line(1)["game"] == "" and s.lines_to_count(1) == [{"id": 1, "text": "風が強い"}]
     i = s.add_line("text", "葵", "「はい、そこまで！！」", seq=2, official="And that's it!", official_name="Aoi")
     assert s.line(i)["official"] == "And that's it!" and s.line(i)["official_name"] == "Aoi"
     Store(path)  # opening it again changes nothing
+
+
+def test_word_counts(tmp_path):
+    s = Store(tmp_path / "t.db")
+    cat, dog, dog_kana = ("猫", "ねこ", "noun", False), ("犬", "いぬ", "noun", False), ("犬", "いぬ", "noun", True)
+    a = s.add_line("text", "", "猫と犬", game="g1")
+    b = s.add_line("text", "", "猫だ", game="g1")
+    c = s.add_line("text", "", "猫と犬", game="g1")  # shown again: counted once
+    d = s.add_line("choice", "", "いぬといぬ", game="g2")
+    assert [l["id"] for l in s.lines_to_count(1)] == [a, b, c, d]
+    s.save_words({a: [cat, dog], b: [cat], c: [cat, dog], d: [dog_kana, dog_kana]}, 1)
+    assert s.lines_to_count(1) == []
+
+    g1 = s.word_frequency("g1")
+    assert [(w["lemma"], w["count"], w["rank"], w["running"], w["first_line"]) for w in g1] == [
+        ("猫", 2, 1, 2, a), ("犬", 1, 2, 3, a)]
+    every = s.word_frequency(None)
+    assert [(w["lemma"], w["count"], w["kana"]) for w in every] == [("犬", 3, 2), ("猫", 2, 0)]
+    assert s.word_frequency(None, limit=1, offset=1)[0]["lemma"] == "猫"
+    assert s.word_games() == [{"id": "g2", "lines": 1}, {"id": "g1", "lines": 2}]
+
+    s.set_known(["猫"], True)
+    hidden = s.word_frequency("g1", hide_known=True)
+    assert [(w["lemma"], w["rank"], w["known"]) for w in hidden] == [("犬", 2, 0)]  # ranked among all words
+    assert s.word_frequency("g1")[0]["known"] == 1
+    assert s.word_stats("g1") == {"lines": 2, "words": 3, "distinct_words": 2, "known_words": 2, "known_distinct": 1}
+    assert s.word_stats("nope") == {"lines": 0, "words": 0, "distinct_words": 0, "known_words": 0, "known_distinct": 0}
+
+    s.update_line_text(b, "だよ", 5)  # a longer message: counted again
+    assert [l["id"] for l in s.lines_to_count(1)] == [b]
+    s.save_words({b: []}, 1)
+    assert s.word_stats("g1")["words"] == 2
+    assert [l["id"] for l in s.lines_to_count(2)] == [a, b, c, d]  # a new analysis counts every line again

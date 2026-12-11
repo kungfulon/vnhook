@@ -374,6 +374,81 @@ function addDictCard(e, button) {
     .catch((err) => toast(err.message, true));
 }
 
+// --- word frequency page --------------------------------------------------------------
+// How often each word comes up in the lines the game has shown, one game (or all) at a time.
+const W = {
+  rows: [],      // the words on screen, most frequent first
+  game: null,    // the game picked; null: the server's choice, the game being played
+  seq: 0,
+  timer: null,
+};
+const WORDS_PAGE = 100;
+const hira = (s) => s.replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
+const pct = (x) => (x * 100).toFixed(x > 0 && x < 0.1 ? 1 : 0) + "%";
+const num = (x) => x.toLocaleString();
+
+async function loadWords(more = false) {
+  const seq = ++W.seq;
+  const q = new URLSearchParams({
+    limit: more ? WORDS_PAGE : Math.max(WORDS_PAGE, W.rows.length),  // a refresh keeps what "Show more" added
+    offset: more ? W.rows.length : 0,
+    hide_known: $("#words-hide-known").checked,
+  });
+  if (W.game != null) q.set("game", W.game);
+  try {
+    const r = await api("GET", `/api/words?${q}`);
+    if (seq !== W.seq) return;  // a newer request is on its way
+    W.rows = more ? W.rows.concat(r.words) : r.words;
+    renderWords(r);
+  } catch (err) {
+    if (seq === W.seq) $("#words-stats").innerHTML = `<span class="error">${esc(err.message)}</span>`;
+  }
+}
+
+function renderWords(r) {
+  $("#words-game").innerHTML = `<option value="*">All games</option>` + r.games.map((g) =>
+    `<option value="${esc(g.id)}">${esc(g.title)} · ${num(g.lines)} lines</option>`).join("");
+  $("#words-game").value = r.game;
+  const s = r.stats;
+  $("#words-stats").textContent = s.words ? `${num(s.lines)} lines, ${num(s.words)} words, ${num(s.distinct_words)} different. ` +
+    `You know ${pct(s.known_words / s.words)} of the words in them (${num(s.known_distinct)} different).` : "";
+  $("#words-body").innerHTML = W.rows.map(wordRowHTML).join("");
+  const empty = $("#words-empty");
+  empty.hidden = W.rows.length > 0;
+  empty.textContent = s.words ? "You know every word here." : "No words yet: they are counted from the lines the game shows.";
+  $("#words-more").hidden = W.rows.length >= r.total;
+  $("#words-more").textContent = `Show more (${num(r.total - W.rows.length)} left)`;
+}
+
+function wordRowHTML(w, i) {
+  // する, not 為る: the word as the game mostly writes it; the reading and the dictionary form beside it.
+  const notes = [hira(w.word) !== w.reading ? w.reading : "", w.lemma !== w.word ? w.lemma : "", w.pos].filter(Boolean);
+  const ex = w.example ? `<span class="ex jp" title="${esc(w.example.text)}">${esc(w.example.text)}</span>` : "";
+  return `<tr data-i="${i}"${w.known ? ` class="known"` : ""}><td class="num muted">${w.rank}</td>` +
+    `<td><button class="link word" data-dict title="Look it up in the Dictionary">${esc(w.word)}</button>` +
+    `<div class="notes muted small">${esc(notes.join(" · "))}</div></td>` +
+    `<td>${w.meaning ? esc(w.meaning) : `<span class="muted">not in JMdict</span>`}${ex}</td>` +
+    `<td class="num">${num(w.count)}</td><td class="num muted">${pct(w.coverage)}</td>` +
+    `<td class="acts"><button class="add" data-known>${w.known ? "✓ Known" : "Mark known"}</button> ` +
+    `<button class="add" data-deck>+ Deck</button></td></tr>`;
+}
+
+function addWordCard(w, button) {
+  api("POST", "/api/deck", {
+    word: w.word, reading: hira(w.word) !== w.reading ? w.reading : "", meaning: w.meaning, sentence: w.example?.text || "",
+    translation: w.example?.official || "", line_id: w.example?.line_id ?? null, note: "",
+  }).then(() => { button.textContent = "✓ Added"; button.classList.add("done"); })
+    .catch((err) => toast(err.message, true));
+}
+
+// New lines and known words change the counts: refresh the page if it is open
+// (a moment later, to take several lines at once), else when it opens.
+function wordsChanged() {
+  if (!$("#tab-words").classList.contains("active")) return;
+  clearTimeout(W.timer);
+  W.timer = setTimeout(() => loadWords(), 1500);
+}
+
 // --- known words & deck ----------------------------------------------------------------
 async function setKnown(lemmas, known) {
   try { await api("POST", "/api/known", { lemmas, known }); } catch (err) { toast(err.message, true); }
@@ -482,6 +557,7 @@ function connectEvents() {
       renderHistory();
       if (S.follow || S.cur == null) show(ev.line.id, { follow: true });
       else if (ev.line.id === S.cur) renderCurrent();
+      wordsChanged();
     } else if (ev.type === "explain") {
       if (ev.status === "pending") S.pending.add(ev.line_id);
       else {
@@ -493,6 +569,7 @@ function connectEvents() {
       renderHistoryMarks();
     } else if (ev.type === "known") {
       applyKnown(ev.lemmas, ev.known);
+      wordsChanged();
     } else if (ev.type === "deck") {
       loadDeck();
     }
@@ -563,6 +640,7 @@ function showTab(name) {
   $$(".tab-page").forEach((p) => p.classList.toggle("active", p.id === `tab-${name}`));
   if (name === "deck") loadDeck();
   if (name === "dict") $("#dict-q").focus();
+  if (name === "words") loadWords();
 }
 
 function wire() {
@@ -582,6 +660,23 @@ function wire() {
   $("#dict-results").onclick = (e) => {
     const b = e.target.closest("button[data-e]");
     if (b && !b.classList.contains("done")) { addDictCard(dictEntries[+b.dataset.e], b); rememberSearch(dq.value); }
+  };
+
+  $("#words-game").onchange = (e) => { W.game = e.target.value; W.rows = []; loadWords(); };
+  const hideKnown = $("#words-hide-known");
+  hideKnown.checked = recall("wordsHideKnown", "0") === "1";
+  hideKnown.onchange = () => { store("wordsHideKnown", hideKnown.checked ? "1" : "0"); W.rows = []; loadWords(); };
+  $("#words-more").onclick = () => loadWords(true);
+  $("#words-body").onclick = (e) => {
+    const b = e.target.closest("button"), tr = e.target.closest("tr[data-i]");
+    if (!b || !tr) return;
+    const i = +tr.dataset.i, w = W.rows[i];
+    if (b.dataset.dict != null) openDict(w.word);
+    else if (b.dataset.known != null) {
+      w.known = !w.known;  // at once; the refresh that the known event brings confirms it
+      tr.outerHTML = wordRowHTML(w, i);
+      setKnown([w.lemma], w.known);
+    } else if (b.dataset.deck != null && !b.classList.contains("done")) addWordCard(w, b);
   };
 
   $("#line-text").onclick = (e) => {

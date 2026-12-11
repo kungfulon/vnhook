@@ -56,6 +56,12 @@ TE_VERB_LABELS = {
     "貰う": "-te morau (get someone to)", "もらう": "-te morau (get someone to)",
     "下さる": "-te kudasaru (kindly do)", "くださる": "-te kudasaru (kindly do)",
 }
+# A word's part of speech (Word.pos) -> the start of the JMdict part-of-speech
+# codes that fit it (v5r, adj-i, n-adv...).
+JMDICT_POS = {
+    "noun": ("n",), "pronoun": ("pn",), "verb": ("v",), "i-adjective": ("adj-i",), "na-adjective": ("adj-na",),
+    "adverb": ("adv",), "pre-noun adjectival": ("adj-pn",), "conjunction": ("conj",), "interjection": ("int",),
+}
 # Auxiliary-like stems that UniDic tags 形状詞-助動詞語幹 (美味しそう, 来るみたい).
 STEM_LABELS = {"そう": "looks like / I hear", "みたい": "seems like", "よう": "like / as if"}
 
@@ -88,6 +94,21 @@ def furigana(surface: str, reading: str) -> list[list]:
     if not m:
         return [[surface, reading]]
     return [[r, g if has_kanji(r) else None] for r, g in zip(runs, m.groups())]
+
+
+# Bump when the analysis changes which words a line has: the word counter then
+# counts every stored line again (see Store.lines_to_count).
+COUNT_VERSION = 1
+
+
+def counted_words(words: list[dict]) -> list[tuple[str, str, str, bool]]:
+    """The words of an analyzed line that the word counter counts: content
+    words (no particles, auxiliaries or punctuation) without digits (numbers,
+    and numbers with a counter like ３回, would each be a word of their own),
+    as (lemma, lemma reading, part of speech, written in kana)."""
+    return [(w["lemma"], w["lemma_reading"], w["pos"], not has_kanji(w["surface"]))
+            for w in words if w["content"] and any(c.isalpha() for c in w["lemma"])
+            and not any(c.isdigit() for c in w["lemma"])]
 
 
 def strip_game_ruby(text: str) -> tuple[str, list[dict]]:
@@ -279,6 +300,24 @@ class Analyzer:
             if entries:
                 return self._json(entries)
         return []
+
+    def meaning(self, lemma: str, reading: str = "", pos: str = "") -> str:
+        """A short gloss for a list of words: the first two meanings of the
+        word's JMdict entry. Entries and senses of the word's part of speech
+        (Word.pos) come first, so the conjunction で is "so, therefore", not
+        出 "coming out" or the particle's "at, in"."""
+        if not self.dict:
+            return ""
+        # Every entry with the spelling: the adverb そう (然う) comes after 36 others.
+        entries = self.dict.lookup(lemma, reading or None, 100)
+        if not entries and reading:
+            entries = self.dict.lookup(reading, reading, 100)
+        if not entries:
+            return ""
+        codes = JMDICT_POS.get(pos, ())
+        fitting = [[s for s in e.senses if any(p.startswith(codes) for p in s.pos)] for e in entries]
+        senses = next((f for f in fitting if f), entries[0].senses)
+        return "; ".join(", ".join(s.glosses[:3]) for s in senses[:2])
 
     def _json(self, entries: list[Entry]) -> list[dict]:
         out = [e.to_json(self.dict.tags) for e in entries]

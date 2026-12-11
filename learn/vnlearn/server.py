@@ -16,7 +16,7 @@ from .dictionary import Dictionary
 from .feed import run_feed
 from .hanviet import HanViet
 from .llm import Backend, LLMError, make_backend
-from .nlp import Analyzer
+from .nlp import COUNT_VERSION, Analyzer, counted_words, has_kanji, strip_game_ruby
 from .store import Store
 from .tutor import Tutor
 
@@ -76,6 +76,7 @@ def create_app(settings: config.Settings | None = None, store: Store | None = No
     hook = {"connected": False, "message": "waiting for the game"}
     state = {"last_text_id": None, "feed": None}
     background: set[asyncio.Task] = set()
+    counting = asyncio.Lock()
 
     # --- helpers --------------------------------------------------------------
     def payload(line: dict, known: set[str] | None = None) -> dict:
@@ -111,6 +112,16 @@ def create_app(settings: config.Settings | None = None, store: Store | None = No
         background.add(task)
         task.add_done_callback(background.discard)
 
+    async def count_earlier_lines() -> None:
+        """Counts the words of the lines that aren't counted yet (stored before
+        the word counter, or by an analysis that counted differently), a batch
+        at a time so that the feed and the page keep going."""
+        async with counting:
+            while rows := store.lines_to_count(COUNT_VERSION):
+                store.save_words({r["id"]: counted_words(analyzer.analyze(r["text"])["words"]) for r in rows},
+                                 COUNT_VERSION)
+                await asyncio.sleep(0)
+
     # --- feed from the game ----------------------------------------------------
     async def on_event(ev: dict) -> None:
         kind = ev.get("type")
@@ -138,11 +149,13 @@ def create_app(settings: config.Settings | None = None, store: Store | None = No
                 line_id = recent[0]["id"]  # the hook replays the current line on reconnect
             else:
                 line_id = store.add_line(kind, name, text, seq, int(ev.get("scene", -1)), int(ev.get("line", -1)),
-                                         official_text, official_name)
+                                         official_text, official_name, settings.game_id())
         if kind == "text":
             state["last_text_id"] = line_id
         line = get_line(line_id)
-        await broker.publish({"type": "line", "line": payload(line)})
+        shown = payload(line)
+        store.save_words({line_id: counted_words(shown["words"])}, COUNT_VERSION)
+        await broker.publish({"type": "line", "line": shown})
         if settings.auto_explain and kind == "text":
             spawn(explain_in_background(line))
 
@@ -260,6 +273,40 @@ def create_app(settings: config.Settings | None = None, store: Store | None = No
         store.set_known(lemmas, known)
         await broker.publish({"type": "known", "lemmas": lemmas, "known": known})
         return {"ok": True}
+
+    @app.get("/api/words")
+    async def words(game: str | None = None, hide_known: bool = False, limit: int = 100, offset: int = 0):
+        """The Words page: how often each word occurs in the lines the game has
+        shown. `game` is a game's id (Settings.game_id; "" for lines from
+        before games were recorded) or "*" for every game; without it, or for
+        a game with no lines, the current game if it has lines, else every game."""
+        await count_earlier_lines()
+        profiles = config.game_profiles()
+        games = [{**g, "title": config.game_name(g["id"], profiles)} for g in store.word_games()]
+        ids = {g["id"] for g in games}
+        if game is None or (game != "*" and game not in ids):
+            current = settings.game_id()
+            game = current if current in ids else "*"
+        scope = None if game == "*" else game
+        # Grouping a whole game's words takes a few tenths of a second: not on the event loop.
+        stats, rows = await asyncio.to_thread(lambda: (
+            store.word_stats(scope), store.word_frequency(scope, hide_known, max(1, min(limit, 500)), max(0, offset))))
+        examples = store.lines_by_id({r["first_line"] for r in rows})
+        out = []
+        for r in rows:
+            # A word the game mostly writes in kana is shown so: する, not 為る.
+            kana = bool(r["reading"]) and has_kanji(r["lemma"]) and r["kana"] * 2 > r["count"]
+            ex = examples.get(r["first_line"])
+            out.append({
+                "rank": r["rank"], "word": r["reading"] if kana else r["lemma"], "lemma": r["lemma"],
+                "reading": r["reading"], "pos": r["pos"], "count": r["count"],
+                "coverage": r["running"] / stats["words"], "known": bool(r["known"]),
+                "meaning": analyzer.meaning(r["lemma"], r["reading"], r["pos"]),
+                "example": {"line_id": ex["id"], "text": strip_game_ruby(ex["text"])[0],
+                            "official": ex["official"]} if ex else None,
+            })
+        total = stats["distinct_words"] - (stats["known_distinct"] if hide_known else 0)
+        return {"game": game, "games": games, "stats": stats, "total": total, "words": out}
 
     @app.get("/api/deck")
     async def deck():

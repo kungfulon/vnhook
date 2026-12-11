@@ -66,6 +66,14 @@ class Settings:
             return profile["title"], profile["notes"]
         return self.game_title, self.game_notes
 
+    def game_id(self) -> str:
+        """The game new lines are filed under for the word counts: the
+        selected profile's id, else "custom:<title>" (or "custom")."""
+        if self.game_profile in game_profiles():
+            return self.game_profile
+        title = self.game_title.strip()
+        return f"{CUSTOM_PROFILE}:{title}" if title else CUSTOM_PROFILE
+
     def api_key(self, provider: str) -> str:
         if provider == "anthropic":
             return self.anthropic_api_key or os.environ.get("ANTHROPIC_API_KEY", "")
@@ -122,6 +130,18 @@ def game_profiles() -> dict[str, dict]:
             out[path.stem] = {"id": path.stem, "title": str(data.get("title") or path.stem),
                               "notes": str(data.get("notes", "")).strip()}
     return out
+
+
+def game_name(game_id: str, profiles: dict[str, dict] | None = None) -> str:
+    """What to call a game that lines were filed under (Settings.game_id)."""
+    profiles = game_profiles() if profiles is None else profiles
+    if game_id in profiles:
+        return profiles[game_id]["title"]
+    if game_id.startswith(CUSTOM_PROFILE + ":"):
+        return game_id[len(CUSTOM_PROFILE) + 1:]
+    if game_id == CUSTOM_PROFILE:
+        return "Custom game"
+    return game_id or "Earlier lines (no game recorded)"
 
 
 def settings_path() -> Path:
