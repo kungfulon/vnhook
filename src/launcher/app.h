@@ -162,6 +162,10 @@ private:
     size_t log_seen_ = 0;
     std::string log_game_;
     bool log_follow_ = true;
+    std::string log_search_;          // the search box
+    std::string log_matches_for_;     // what log_matches_ holds the matches of, lower-case
+    std::vector<size_t> log_matches_; // the lines of log_lines_ that contain it, by index
+    size_t log_searched_ = 0;         // how many of log_lines_ have been searched
 };
 
 } // namespace vnhook::launcher

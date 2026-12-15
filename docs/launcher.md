@@ -58,7 +58,10 @@ While a game plays, your Discord profile can say so: see [Discord](#discord).
 
 The **Log** tab shows what the launcher, the injector, the translator,
 LibreTranslate and vnlearn print, and is also written to `logs/session-<game>-<time>.log` in the
-data folder. If something doesn't start, the reason is there.
+data folder. If something doesn't start, the reason is there. Its search box
+(Ctrl+F, or Cmd+F on a Mac) shows only the lines that contain the text, in
+any case, with each match marked; *Copy* then copies just those lines, and
+Escape empties the box.
 
 ## vnlearn
 

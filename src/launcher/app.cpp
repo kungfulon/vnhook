@@ -1445,30 +1445,64 @@ void App::draw_tab_learn(Game& g) {
 
 void App::draw_tab_log(Game& g) {
     auto log = log_for(g.id);
+    // The search's matches go with the lines they index.
+    auto forget_matches = [this] {
+        log_matches_.clear();
+        log_searched_ = 0;
+    };
     if (log_game_ != g.id) {
         log_game_ = g.id;
         log_lines_.clear();
         log_seen_ = 0;
+        forget_matches();
     }
     std::vector<LogLine> fresh;
     const size_t total = log->copy_since(log_seen_, fresh);
     if (total < log_seen_) {  // cleared
         log_lines_.clear();
+        forget_matches();
     }
     for (auto& l : fresh) log_lines_.push_back(std::move(l));
     log_seen_ = total;
-    if (log_lines_.size() > 20000) log_lines_.erase(log_lines_.begin(), log_lines_.begin() + 2000);
+    if (log_lines_.size() > 20000) {
+        log_lines_.erase(log_lines_.begin(), log_lines_.begin() + 2000);
+        forget_matches();
+    }
+    // Brings log_matches_ up to the search box and the lines that came in.
+    auto search = [this] {
+        const std::string needle = fs::lower(log_search_);
+        if (needle != log_matches_for_) {
+            log_matches_for_ = needle;
+            log_matches_.clear();
+            log_searched_ = 0;
+        }
+        if (needle.empty()) return;
+        for (; log_searched_ < log_lines_.size(); ++log_searched_) {
+            if (fs::lower(log_lines_[log_searched_].text).find(needle) != std::string::npos)
+                log_matches_.push_back(log_searched_);
+        }
+    };
+    search();
 
     if (ImGui::Button("Copy")) {
         std::string all;
-        for (const auto& l : log_lines_) all += std::string("[") + log_source_name(l.source) + "] " + l.text + "\n";
+        auto add = [&all](const LogLine& l) {
+            all += std::string("[") + log_source_name(l.source) + "] " + l.text + "\n";
+        };
+        if (log_search_.empty()) {
+            for (const auto& l : log_lines_) add(l);
+        } else {
+            for (size_t i : log_matches_) add(log_lines_[i]);
+        }
         ImGui::SetClipboardText(all.c_str());
     }
+    ImGui::SetItemTooltip(log_search_.empty() ? "Copy the log" : "Copy the lines that match the search");
     ImGui::SameLine();
     if (ImGui::Button("Clear")) {
         log->clear();
         log_lines_.clear();
         log_seen_ = log->size();
+        forget_matches();
     }
     ImGui::SameLine();
     if (ImGui::Button("Logs folder")) {
@@ -1478,14 +1512,39 @@ void App::draw_tab_log(Game& g) {
     ImGui::SameLine();
     ImGui::Checkbox("Follow", &log_follow_);
 
+    // Search: shows only the lines that contain the text (any case), marked.
+    // Ctrl+F (Cmd+F on a Mac) goes to it; Escape empties it.
+    ImGui::SameLine(0, em() * 1.5f);
+    ImGui::SetNextItemWidth(em() * 16);
+    ImGui::SetNextItemShortcut(ImGuiMod_Ctrl | ImGuiKey_F, ImGuiInputFlags_RouteGlobal);
+    ImGui::InputTextWithHint("##logsearch", "Search", &log_search_, ImGuiInputTextFlags_EscapeClearsAll);
+#ifdef __APPLE__
+    ImGui::SetItemTooltip("Show only the lines that contain this (Cmd+F)");
+#else
+    ImGui::SetItemTooltip("Show only the lines that contain this (Ctrl+F)");
+#endif
+    search();
+    const bool searching = !log_matches_for_.empty();
+    if (searching) {
+        ImGui::SameLine();
+        const std::string count = log_matches_.empty() ? std::string("no lines match")
+                                  : std::to_string(log_matches_.size()) + " of " + std::to_string(log_lines_.size()) +
+                                        (log_lines_.size() == 1 ? " line" : " lines");
+        ui::text_dim(count.c_str());
+    }
+
     ImGui::PushStyleColor(ImGuiCol_ChildBg, color::rgb(0x101216));
     ImGui::BeginChild("##logview", ImVec2(0, 0), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
     if (log_lines_.empty()) ui::text_dim("Nothing yet. Press Play: the hook, the translator and vnlearn report here.");
+    else if (searching && log_matches_.empty()) ui::text_dim(("No line contains \"" + log_search_ + "\".").c_str());
+    const std::string& needle = log_matches_for_;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
     ImGuiListClipper clip;
-    clip.Begin(static_cast<int>(log_lines_.size()));
+    clip.Begin(static_cast<int>(searching ? log_matches_.size() : log_lines_.size()));
     while (clip.Step()) {
         for (int i = clip.DisplayStart; i < clip.DisplayEnd; ++i) {
-            const LogLine& l = log_lines_[static_cast<size_t>(i)];
+            const size_t at = static_cast<size_t>(i);
+            const LogLine& l = log_lines_[searching ? log_matches_[at] : at];
             ImU32 c = color::kDim;
             switch (l.source) {
             case LogSource::Hook: c = color::rgb(0xC6A0F6); break;
@@ -1497,6 +1556,19 @@ void App::draw_tab_log(Game& g) {
             ImGui::Text("%-10s", log_source_name(l.source));
             ImGui::PopStyleColor();
             ImGui::SameLine();
+            if (searching) {
+                // Marks behind the text. Lower-casing keeps byte offsets, and a
+                // match of whole UTF-8 characters starts and ends on them.
+                const ImVec2 p = ImGui::GetCursorScreenPos();
+                const float h = ImGui::GetTextLineHeight();
+                const char* s = l.text.c_str();
+                const std::string low = fs::lower(l.text);
+                for (size_t k = low.find(needle); k != std::string::npos; k = low.find(needle, k + needle.size())) {
+                    const float x0 = p.x + ImGui::CalcTextSize(s, s + k).x;
+                    const float x1 = x0 + ImGui::CalcTextSize(s + k, s + k + needle.size()).x;
+                    dl->AddRectFilled(ImVec2(x0, p.y), ImVec2(x1, p.y + h), color::rgb(0xE5B454, 110), 2.0f);
+                }
+            }
             if (l.error) ui::text_colored(color::kError, l.text.c_str());
             else ImGui::TextUnformatted(l.text.c_str());
         }
