@@ -21,5 +21,22 @@
   the prefix's `config_info` (the Wine program in Settings would update the
   prefix to its own version). A Wine program set on the game's Game tab is
   used as is. The launcher was not yet tried on Linux or macOS.
+* Under Wine on an Apple Silicon Mac, 32-bit games crash or hang at random:
+  "page fault on read access to 00002DC1 at" an address in wow64cpu.dll, or
+  "Exception frame is not in stack limits" (WineHQ bug 60494). When Wine
+  switches to 64-bit code for a system call, Rosetta 2 sometimes keeps running
+  in 32-bit mode. Writing to code that has already run and then calling
+  FlushInstructionCache sets it off every time; CrossOver blames a race with
+  Wine's signals for the rest. The hook fixes this in the
+  game's own process as soon as it loads, before it writes any code, and the
+  injector fixes its own process the same way. It changes Wine's switch to the
+  one CrossOver uses (lcall in, lretq back) in that process only; the Wine
+  prefix is left as it is. `vnhook.log` says `Rosetta 2 fix: applied`. It
+  only applies under Wine on Rosetta 2, and only to wow64cpu.dll code it
+  recognizes (checked against Wine 11.23); anything else is logged and left
+  alone.
+  `VNHOOK_ROSETTA_FIX=0` in the environment turns it off. A crash before the
+  hook loads isn't covered: `vnhook-inject --launch` loads it once the game
+  first waits for input.
 * Install a font Wine can use for `overlay_font`, or set it to one you have
   (e.g. `DejaVu Sans`). GDI substitutes a fallback otherwise.

@@ -32,6 +32,7 @@ add_library(vnhook_common STATIC
   src/common/console.cpp
   src/common/json.cpp
   src/common/net.cpp
+  src/common/rosetta_wow64.cpp
   src/common/sigscan.cpp
   src/common/utf.cpp)
 if(WIN32)
@@ -101,7 +102,8 @@ set(VNHOOK_HOOK_SHARED
 if(VNHOOK_X86_WIN32)
   set(VNHOOK_HOOK_CORE
     src/hook/callhook.cpp
-    src/hook/platform_win32.cpp)
+    src/hook/platform_win32.cpp
+    src/common/rosetta_wow64_win32.cpp)
   set(VNHOOK_ENGINES
     src/hook/aokana.cpp
     src/hook/aokana_text.cpp
@@ -137,6 +139,10 @@ if(VNHOOK_X86_WIN32 OR VNHOOK_X64_WIN32)
 
   add_executable(vnhook-inject src/inject/inject_win32.cpp)
   target_link_libraries(vnhook-inject PRIVATE vnhook_common shell32)
+  if(VNHOOK_X86_WIN32)
+    # The Rosetta 2 fix for WoW64 under Wine (src/common/rosetta_wow64.h).
+    target_sources(vnhook-inject PRIVATE src/common/rosetta_wow64_win32.cpp)
+  endif()
 endif()
 
 if(VNHOOK_X86_WIN32)
@@ -286,6 +292,7 @@ if(VNHOOK_BUILD_TESTS)
     tests/test_luca_text.cpp
     tests/test_pal_text.cpp
     tests/test_launcher.cpp
+    tests/test_rosetta_wow64.cpp
     src/hook/aokana_text.cpp
     src/hook/frame_limit.cpp
     src/hook/kag_text.cpp

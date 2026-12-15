@@ -17,6 +17,9 @@
 
 #include "../common/config.h"
 #include "../common/utf.h"
+#if !defined(_WIN64)
+#  include "../common/rosetta_wow64.h"
+#endif
 
 namespace {
 
@@ -234,6 +237,11 @@ void usage() {
 
 int main() {
     SetConsoleOutputCP(CP_UTF8);
+#if !defined(_WIN64)
+    // This program also runs 32-bit under Wine (src/common/rosetta_wow64.h).
+    const auto fix = vnhook::rosetta_wow64::apply();
+    if (fix.outcome == vnhook::rosetta_wow64::Outcome::Failed) say("Rosetta 2 fix: " + fix.message);
+#endif
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     std::wstring name = L"SiglusEngine.exe";

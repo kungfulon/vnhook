@@ -2,6 +2,7 @@
 
 #include "../common/config.h"
 #include "../common/json.h"
+#include "../common/rosetta_wow64.h"
 #include "callhook.h"
 #include "frame_limit.h"
 #include "log.h"
@@ -47,6 +48,12 @@ void hook_main() {
     const std::string module = plat::main_module_name();
     log_open(dir + "vnhook.log");
     log_line("loaded into " + module);
+#if !VNHOOK_X64
+    // Before any hook writes code: under Wine on Rosetta 2 a write to code
+    // that has run can crash the game (src/common/rosetta_wow64.h).
+    const rosetta_wow64::Result fix = rosetta_wow64::apply();
+    if (fix.outcome != rosetta_wow64::Outcome::NotNeeded) log_line("Rosetta 2 fix: " + fix.message);
+#endif
 
     // vnhook.ini next to the DLL, then the settings vnhook-inject --config
     // left for this process (the launcher's per-game ones), then environment

@@ -10,8 +10,9 @@
 #   tools/play-macos.sh --no-learn          no vnlearn
 #   tools/play-macos.sh --disc PATH.iso     mount a disc image first (only needed on a first run)
 #
-# Startup under Wine/Rosetta sometimes crashes or hangs (a race in Wine's
-# 32-bit layer, not vnhook); unhealthy starts are retried automatically.
+# Under Wine on Rosetta, 32-bit games can crash or hang at random (WineHQ bug
+# 60494). The hook fixes that in the game's process once it loads (docs/wine.md);
+# a start that still fails before then is retried automatically.
 # Every path below can be overridden through the environment.
 set -u
 
@@ -84,7 +85,7 @@ else
       if (( ${rss:-0} > 300000 )); then healthy=1; break; fi
     done
     (( healthy )) && break
-    echo "play: startup failed (known Wine race); retrying"
+    echo "play: startup failed (Wine on Rosetta); retrying"
     pid=$(game_pid); [[ -n $pid ]] && kill -9 $pid
     "$WINE_BIN/wineserver" -k 2>/dev/null
     sleep 2

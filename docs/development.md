@@ -4,6 +4,8 @@
 
 ```
 src/common/     portable C++17: UTF-16/8, JSON, HTTP/1.1, sockets, signature scan, config
+                rosetta_wow64.*  the fix for WoW64 crashes under Wine on Rosetta 2, applied by the
+                                 32-bit hook and injector to their own process (see wine.md)
 src/hook/       platform.h + platform_win32.cpp: the only OS interface of the hook
                 callhook.*      x86 call-site and entry hooks (stubs emitted as bytes, no inline asm);
                                 callhook_x64.cpp: the 64-bit entry hooks
