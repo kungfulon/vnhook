@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <string>
 
 #include "../src/common/config.h"
@@ -11,6 +12,7 @@
 #include "../src/launcher/discord.h"
 #include "../src/launcher/fs.h"
 #include "../src/launcher/gameinfo.h"
+#include "../src/launcher/hook_log.h"
 #include "../src/launcher/library.h"
 #include "../src/launcher/line_splitter.h"
 #include "../src/launcher/plan.h"
@@ -301,6 +303,51 @@ TEST(line_splitter_keeps_what_a_terminal_shows) {
     s.feed("\nlast", 5);
     s.finish();
     CHECK((lines == std::vector<std::string>{"one", "two", "100%", "done", "last"}));
+}
+
+namespace {
+
+// Appends to `path` in place, as the hook does (not a new file).
+void append(const std::string& path, const std::string& data) {
+    std::ofstream out(fs::to_path(path), std::ios::app | std::ios::binary);
+    out << data;
+}
+
+} // namespace
+
+TEST(hook_log_tail_reads_the_lines_written_after_it_starts) {
+    TempDir t;
+    const std::string path = t.file("vnhook.log", "2026-12-14 10:00:00  an earlier game\n");
+    HookLogTail tail;
+    tail.start(path);
+    CHECK(tail.read().empty());
+    // A line still being written waits for its end.
+    append(path, "2026-12-15 15:48:05  loaded into SiglusEngine.exe\n2026-12-15 15:48:05  error: text: sig");
+    CHECK((tail.read() == std::vector<std::string>{"2026-12-15 15:48:05  loaded into SiglusEngine.exe"}));
+    CHECK(tail.read().empty());
+    append(path, "nature not found\r\n");
+    CHECK((tail.read() == std::vector<std::string>{"2026-12-15 15:48:05  error: text: signature not found"}));
+    // Emptied and written again: read from its start.
+    t.file("vnhook.log", "new\n");
+    CHECK((tail.read() == std::vector<std::string>{"new"}));
+
+    // A log that doesn't exist yet is read from its first line.
+    HookLogTail fresh;
+    const std::string later = fs::join(t.path, "later.log");
+    fresh.start(later);
+    CHECK(fresh.read().empty());
+    append(later, "first\nsecond\n");
+    CHECK((fresh.read() == std::vector<std::string>{"first", "second"}));
+}
+
+TEST(hook_log_lines_lose_the_timestamp_and_show_errors) {
+    const HookLogLine loaded = parse_hook_log_line("2026-12-15 15:48:05  loaded into SiglusEngine.exe");
+    CHECK(loaded.text == "loaded into SiglusEngine.exe" && !loaded.error);
+    const HookLogLine err = parse_hook_log_line("2026-12-15 15:48:05  error: text: signature not found");
+    CHECK(err.text == "error: text: signature not found" && err.error);
+    CHECK(parse_hook_log_line("2026-12-15 15:48:05 one space").text == "2026-12-15 15:48:05 one space");
+    CHECK(parse_hook_log_line("no timestamp").text == "no timestamp");
+    CHECK(parse_hook_log_line("").text.empty());
 }
 
 namespace {

@@ -15,6 +15,7 @@
 #include <thread>
 #include <vector>
 
+#include "hook_log.h"
 #include "plan.h"
 
 namespace vnhook::launcher {
@@ -129,6 +130,7 @@ private:
     void start_learn();
     void start_libre();
     bool wait_or_stop(int ms);
+    void follow_hook_log();
 
     Game game_;
     Settings settings_;
@@ -152,6 +154,7 @@ private:
     std::atomic<long> game_pid_{0};
 
     std::unique_ptr<sys::Process> inject_, translate_, libre_;
+    HookLogTail hook_log_;  // the worker thread's
 };
 
 const char* log_source_name(LogSource s);

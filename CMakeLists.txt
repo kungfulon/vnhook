@@ -173,6 +173,7 @@ add_library(vnhook_launcher_core STATIC
   src/launcher/discord.cpp
   src/launcher/fs.cpp
   src/launcher/gameinfo.cpp
+  src/launcher/hook_log.cpp
   src/launcher/library.cpp
   src/launcher/plan.cpp
   src/launcher/presets.cpp

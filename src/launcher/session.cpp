@@ -167,6 +167,15 @@ bool Session::wait_or_stop(int ms) {
     return !stop_;
 }
 
+// The hook's lines in vnhook.log, into the Log tab. Another game playing
+// with the same hook at the same time would show up here too.
+void Session::follow_hook_log() {
+    for (const auto& raw : hook_log_.read()) {
+        const HookLogLine l = parse_hook_log_line(raw);
+        log_->add(LogSource::Hook, l.text, l.error);
+    }
+}
+
 void Session::start_learn() {
     if (!learn_) return;
     learn_->set_mirror(log_);
@@ -268,6 +277,7 @@ void Session::run() {
         ended_at_ = sys::unix_time();
     };
 
+    hook_log_.start(fs::join(plan_.hook_dir, "vnhook.log"));
     if (!start_injector(plan_.inject)) return fail("Could not start vnhook-inject");
     // Steam may update the game first; a game started directly shows up quickly.
     const int timeout_s = plan_.steam_url.empty() ? 120 : 600;
@@ -294,6 +304,7 @@ void Session::run() {
                     return fail(std::string("The game is ") + std::to_string(other) + "-bit, and the " +
                                 std::to_string(other) + "-bit hook wasn't found");
                 plan_.bits = other;
+                hook_log_.start(fs::join(components_.hook(other), "vnhook.log"));
                 if (!start_injector(inject_command_for_pid(input_, plan_, other, game_pid_)))
                     return fail("Could not start vnhook-inject");
                 continue;
@@ -302,6 +313,7 @@ void Session::run() {
         }
         if (std::chrono::steady_clock::now() - started > std::chrono::seconds(timeout_s))
             return fail("The game didn't start within " + std::to_string(timeout_s / 60) + " minutes");
+        follow_hook_log();
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
 
@@ -339,8 +351,10 @@ void Session::run() {
             libre_on_ = false;
             log("LibreTranslate stopped (exit code " + std::to_string(libre_->exit_code()) + ")", true);
         }
+        follow_hook_log();
         std::this_thread::sleep_for(std::chrono::milliseconds(250));
     }
+    follow_hook_log();
 
     if (translate_) translate_->stop();
     if (libre_) libre_->stop();
