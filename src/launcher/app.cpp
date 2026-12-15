@@ -1059,10 +1059,11 @@ void App::draw_tab_game(Game& g) {
             }
         }
         ImGui::BeginDisabled(!discord_enabled(g, lib_.settings));
-        ui::form_label("Picture", "An https:// address of an image Discord shows next to the game, e.g. its cover "
-                                  "on VNDB. Empty: Steam's cover for Steam games, none for others.");
+        ui::form_label("Picture", "The image Discord shows next to the game: an https:// address (Discord crops it "
+                                  "to a square), or the name of an image uploaded to the Discord application's "
+                                  "Rich Presence art assets. Empty: Steam's cover for Steam games, none for others.");
         changed |= ui::input_text("##discordimg", g.discord_image,
-                                  g.steam_app ? "Steam's cover" : "none (https://...)");
+                                  g.steam_app ? "Steam's cover" : "none (https://..., or an art asset's name)");
         ImGui::EndDisabled();
 
         if (!sys::kWindows) {

@@ -51,7 +51,7 @@ struct Game {
     std::string wine, wineprefix;
 
     Toggle discord = Toggle::Auto;  // Discord Rich Presence; Auto: on unless it is a Steam game
-    std::string discord_image;      // the picture Discord shows (an https:// URL); "" for Steam's cover
+    std::string discord_image;      // the picture Discord shows (an https:// URL or an art asset's name); "" for Steam's cover
 
     int64_t added = 0;        // Unix time
     int64_t last_played = 0;  // Unix time, 0 = never

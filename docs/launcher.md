@@ -102,8 +102,10 @@ the presence off.
   One serves every game: Discord shows each game's title in place of the
   application's name.
 * **A game's Game tab > Discord**: *Show on Discord* (automatic, always or
-  never) and a *Picture*: an `https://` address of an image, such as the
-  game's cover on VNDB. Steam games use Steam's cover.
+  never) and a *Picture*: an `https://` address of an image, which Discord
+  crops to a square, or the name of an image uploaded to the application's
+  *Rich Presence > Art Assets* (at least 512×512). Steam games use Steam's
+  cover.
 
 ## Installing vnlearn
 
