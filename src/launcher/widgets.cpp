@@ -11,9 +11,15 @@ namespace vnhook::launcher::ui {
 
 namespace {
 ImFont* g_bold = nullptr;
+bool g_in_form = false, g_reset_column = false;  // the form being drawn (forms don't nest)
 
 ImVec4 v4(ImU32 c) {
     return ImGui::ColorConvertU32ToFloat4(c);
+}
+
+// A setting row's Reset button, and the room kept for it when it isn't shown.
+float reset_width() {
+    return ImGui::CalcTextSize("Reset").x + ImGui::GetStyle().FramePadding.x * 2;
 }
 } // namespace
 
@@ -106,10 +112,13 @@ const char* first_existing(std::initializer_list<const char*> paths) {
     return nullptr;
 }
 
-ImFont* add_font(const char* main, const char* japanese, const char* symbols) {
+// `main_face`: the font's index in a collection (.ttc).
+ImFont* add_font(const char* main, const char* japanese, const char* symbols, int main_face = 0) {
     ImGuiIO& io = ImGui::GetIO();
     if (!main) return nullptr;
-    ImFont* font = io.Fonts->AddFontFromFileTTF(main, kFontSize);
+    ImFontConfig config;
+    config.FontNo = main_face;
+    ImFont* font = io.Fonts->AddFontFromFileTTF(main, kFontSize, &config);
     if (!font) return nullptr;
     ImFontConfig merge;
     merge.MergeMode = true;
@@ -128,10 +137,14 @@ void load_fonts() {
                                      "C:\\Windows\\Fonts\\msgothic.ttc"});
     const char* ja_bold = first_existing({"C:\\Windows\\Fonts\\YuGothB.ttc", "C:\\Windows\\Fonts\\meiryob.ttc"});
     const char* symbols = first_existing({"C:\\Windows\\Fonts\\seguisym.ttf"});
+    const int bold_face = 0;
 #elif defined(__APPLE__)
     const char* regular = first_existing({"/System/Library/Fonts/SFNS.ttf", "/System/Library/Fonts/Helvetica.ttc",
                                           "/Library/Fonts/Arial Unicode.ttf"});
-    const char* bold = first_existing({"/System/Library/Fonts/SFNS.ttf", "/System/Library/Fonts/Helvetica.ttc"});
+    // SFNS.ttf is a variable font, which stb_truetype only draws at its
+    // regular weight: titles take Helvetica Neue's (or Helvetica's) bold face.
+    const char* bold = first_existing({"/System/Library/Fonts/HelveticaNeue.ttc", "/System/Library/Fonts/Helvetica.ttc"});
+    const int bold_face = 1;  // HelveticaNeue-Bold, Helvetica-Bold
     const char* ja = first_existing({"/System/Library/Fonts/\xE3\x83\x92\xE3\x83\xA9\xE3\x82\xAE\xE3\x83\x8E\xE8\xA7\x92"
                                      "\xE3\x82\xB4\xE3\x82\xB7\xE3\x83\x83\xE3\x82\xAF W3.ttc",  // ヒラギノ角ゴシック W3
                                      "/System/Library/Fonts/Hiragino Sans GB.ttc", "/Library/Fonts/Arial Unicode.ttf"});
@@ -162,10 +175,11 @@ void load_fonts() {
     if (!ja_bold) ja_bold = ja;
     const char* symbols = first_existing({"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
                                           "/usr/share/fonts/TTF/DejaVuSans.ttf", "/usr/share/fonts/dejavu/DejaVuSans.ttf"});
+    const int bold_face = 0;
 #endif
     ImFont* ui_font = add_font(regular, ja, symbols);
     if (!ui_font) ImGui::GetIO().Fonts->AddFontDefault();
-    g_bold = add_font(bold, ja_bold ? ja_bold : ja, symbols);
+    g_bold = add_font(bold, ja_bold ? ja_bold : ja, symbols, bold_face);
 }
 
 ImFont* bold_font() {
@@ -265,7 +279,7 @@ bool path_input(const char* id, std::string& path, const char* hint, bool folder
                 const std::vector<sys::FileFilter>& filters) {
     ImGui::PushID(id);
     const float button_w = ImGui::CalcTextSize("Browse...").x + ImGui::GetStyle().FramePadding.x * 2;
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - button_w - ImGui::GetStyle().ItemSpacing.x);
+    ImGui::SetNextItemWidth(value_width() - button_w - ImGui::GetStyle().ItemSpacing.x);
     bool changed = input_text("##path", path, hint);
     ImGui::SameLine();
     if (ImGui::Button("Browse...")) {
@@ -289,15 +303,27 @@ bool path_input(const char* id, std::string& path, const char* hint, bool folder
     return changed;
 }
 
-bool begin_form(const char* id) {
-    if (!ImGui::BeginTable(id, 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_PadOuterX)) return false;
+bool begin_form(const char* id, bool reset_column) {
+    // The labels start where the text around the form does; on the right a
+    // gap keeps the controls off a scrollbar.
+    const ImVec2 size(-ImGui::GetStyle().CellPadding.x, 0.0f);
+    if (!ImGui::BeginTable(id, 2, ImGuiTableFlags_SizingStretchProp, size)) return false;
     ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 13.0f);
     ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch);
+    g_in_form = true;
+    g_reset_column = reset_column;
     return true;
 }
 
 void end_form() {
     ImGui::EndTable();
+    g_in_form = g_reset_column = false;
+}
+
+float value_width() {
+    float w = ImGui::GetContentRegionAvail().x;
+    if (g_in_form && g_reset_column) w -= reset_width() + ImGui::GetStyle().ItemSpacing.x;
+    return w;
 }
 
 void form_label(const char* label, const char* help) {
@@ -307,7 +333,7 @@ void form_label(const char* label, const char* help) {
     ImGui::TextUnformatted(label);
     if (help) help_marker(help);
     ImGui::TableNextColumn();
-    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::SetNextItemWidth(value_width());
 }
 
 void form_section(const char* title) {
@@ -339,8 +365,7 @@ bool setting_row(const char* label, Values& values, const char* key, const char*
     ImGui::TextUnformatted(label);
     if (help) help_marker(help);
     ImGui::TableNextColumn();
-    const float reset_w = ImGui::CalcTextSize("Reset").x + ImGui::GetStyle().FramePadding.x * 2;
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - reset_w - ImGui::GetStyle().ItemSpacing.x);
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - reset_width() - ImGui::GetStyle().ItemSpacing.x);
     return set;
 }
 
@@ -348,7 +373,7 @@ bool setting_row(const char* label, Values& values, const char* key, const char*
 bool reset_button(Values& values, const char* key) {
     ImGui::SameLine();
     if (!values.count(key)) {
-        ImGui::Dummy(ImVec2(ImGui::CalcTextSize("Reset").x + ImGui::GetStyle().FramePadding.x * 2, 1));
+        ImGui::Dummy(ImVec2(reset_width(), 1));
         return false;
     }
     ImGui::PushID(key);
@@ -371,12 +396,12 @@ std::string format_float(float v, const char* format) {
 } // namespace
 
 bool setting_text(const char* label, Values& values, const char* key, const std::string& def, const char* help,
-                  const char* hint) {
+                  const char* hint, ImGuiInputTextFlags flags) {
     ImGui::PushID(key);
     const bool set = setting_row(label, values, key, help);
     std::string v = set ? values[key] : std::string();
     const std::string shown_hint = hint ? std::string(hint) : def.empty() ? std::string() : def;
-    bool changed = ImGui::InputTextWithHint("##v", shown_hint.c_str(), &v);
+    bool changed = ImGui::InputTextWithHint("##v", shown_hint.c_str(), &v, flags);
     if (changed) {
         if (v.empty()) values.erase(key);
         else values[key] = v;

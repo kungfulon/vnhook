@@ -60,19 +60,24 @@ bool input_text(const char* id, std::string& value, const char* hint = nullptr, 
 bool path_input(const char* id, std::string& path, const char* hint, bool folder, const char* dialog_title,
                 const std::vector<sys::FileFilter>& filters = {});
 
-// Two-column forms: labels on the left, controls filling the right.
-bool begin_form(const char* id);
+// Two-column forms: labels on the left, controls filling the right. A form
+// with setting_*() rows passes reset_column: every row then leaves room for
+// their Reset button, so that all its controls end on one line.
+bool begin_form(const char* id, bool reset_column = false);
 void end_form();
 // Starts a row; the next control fills the value column.
 void form_label(const char* label, const char* help = nullptr);
 void form_section(const char* title);
+// The width a control has from the cursor: the rest of the line, less the
+// Reset column in a form that has one.
+float value_width();
 
 // Rows for a setting stored as text in `values` (a game's overrides of
 // vnhook.ini or vnhook-translate.ini). An absent key shows `def`, the value
 // it falls back to; changing the control stores a value, and Reset removes it.
 using Values = std::map<std::string, std::string>;
 bool setting_text(const char* label, Values& values, const char* key, const std::string& def, const char* help,
-                  const char* hint = nullptr);
+                  const char* hint = nullptr, ImGuiInputTextFlags flags = 0);
 bool setting_float(const char* label, Values& values, const char* key, float def, float min, float max,
                    const char* format, const char* help);
 bool setting_int(const char* label, Values& values, const char* key, int def, int min, int max, const char* help);

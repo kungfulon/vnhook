@@ -13,6 +13,7 @@
 #include "fs.h"
 #include "gameinfo.h"
 #include "imgui.h"
+#include "imgui_internal.h"  // ShadeVertsLinearColorGradientKeepAlpha
 #include "misc/cpp/imgui_stdlib.h"
 #include "plan.h"
 #include "presets.h"
@@ -94,9 +95,11 @@ void placeholder(ImDrawList* dl, const std::string& title, ImVec2 p0, ImVec2 p1,
     static const uint32_t palette[][2] = {{0x3B4A6B, 0x1E2638}, {0x5A3B5E, 0x2A1D33}, {0x2F5652, 0x18302E},
                                           {0x6B4B3B, 0x33241D}, {0x3F3B6B, 0x1F1D38}, {0x4F5A30, 0x283018}};
     const auto& pc = palette[h % (sizeof(palette) / sizeof(palette[0]))];
-    dl->AddRectFilled(p0, p1, color::rgb(pc[1]), rounding);
-    dl->AddRectFilledMultiColor(ImVec2(p0.x + rounding * 0.3f, p0.y + rounding * 0.3f), ImVec2(p1.x, p1.y - rounding),
-                                color::rgb(pc[0]), color::rgb(pc[0], 0), color::rgb(pc[0], 0), color::rgb(pc[0], 180));
+    // The rounded box shaded corner to corner, light to dark.
+    const int first = dl->VtxBuffer.Size;
+    dl->AddRectFilled(p0, p1, IM_COL32_WHITE, rounding);
+    ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, first, dl->VtxBuffer.Size, p0, p1, color::rgb(pc[0]),
+                                                  color::rgb(pc[1]));
     // The first character (a whole UTF-8 sequence).
     std::string initial;
     for (size_t i = 0; i < title.size(); ++i) {
@@ -120,6 +123,35 @@ const char* engine_label(const Game& g, std::string& storage) {
 
 std::string short_path(const std::string& p) {
     return p.empty() ? std::string("(not found)") : p;
+}
+
+// Moves the cursor so that a row of buttons `width` wide ends at the right
+// edge: dialogs end with their buttons there, the main action last.
+void align_right(float width) {
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - width));
+}
+
+// The width of `n` buttons `each` wide, side by side.
+float buttons_width(int n, float each) {
+    return each * n + ImGui::GetStyle().ItemSpacing.x * (n - 1);
+}
+
+// A sidebar row as wide as the controls above it, highlighted with their
+// rounding; what it shows is drawn over it in its item rect.
+bool sidebar_row(const char* id, bool selected, float height, ImGuiSelectableFlags flags = 0) {
+    ImGui::PushStyleColor(ImGuiCol_Header, IM_COL32(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, IM_COL32(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_HeaderActive, IM_COL32(0, 0, 0, 0));
+    const bool clicked =
+        ImGui::Selectable(id, selected, flags | ImGuiSelectableFlags_NoPadWithHalfSpacing, ImVec2(0, height));
+    ImGui::PopStyleColor(3);
+    const bool hovered = ImGui::IsItemHovered(), held = ImGui::IsItemActive();
+    if (hovered || selected) {
+        const ImGuiCol col = held && hovered ? ImGuiCol_HeaderActive : hovered ? ImGuiCol_HeaderHovered : ImGuiCol_Header;
+        ImGui::GetWindowDrawList()->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(),
+                                                  ImGui::GetColorU32(col), ImGui::GetStyle().FrameRounding);
+    }
+    return clicked;
 }
 
 } // namespace
@@ -462,9 +494,9 @@ void App::frame() {
     const float status_h = ImGui::GetFrameHeight() + em() * 0.5f;
     const float nag_h = nag_extra() >= 0 ? ImGui::GetFrameHeight() + em() * 0.8f : 0.0f;
     nag_h_ = nag_h;
-    // Each strip below the body also takes the spacing above it.
-    const float gap = ImGui::GetStyle().ItemSpacing.y;
-    const float body_h = ImGui::GetContentRegionAvail().y - status_h - gap - (nag_h > 0 ? nag_h + gap : 0.0f);
+    // The body, then the strips below it, edge to edge.
+    const float top = ImGui::GetCursorPosY();
+    const float body_h = ImGui::GetContentRegionAvail().y - status_h - nag_h;
     const float sidebar_w = std::clamp(vp->WorkSize.x * 0.26f, em() * 15.0f, em() * 21.0f);
     draw_sidebar(sidebar_w, body_h);
     ImGui::SameLine(0, 0);
@@ -473,7 +505,11 @@ void App::frame() {
     if (g) draw_game(*g);
     else draw_home();
     ImGui::EndChild();
-    if (nag_h > 0) draw_nag(nag_h);
+    if (nag_h > 0) {
+        ImGui::SetCursorPosY(top + body_h);
+        draw_nag(nag_h);
+    }
+    ImGui::SetCursorPosY(top + body_h + nag_h);
     draw_status_bar(status_h);
     ImGui::End();
 
@@ -515,20 +551,28 @@ void App::draw_sidebar(float width, float height) {
                       ImGuiWindowFlags_NoScrollbar);
     ImGui::PopStyleVar(2);
 
-    // Brand and the add menu.
+    // Brand and the add menu: "library" on the brand's baseline, the buttons
+    // centered on it.
+    const float top = ImGui::GetCursorPosY();
     if (ui::bold_font()) ImGui::PushFont(ui::bold_font(), ui::kFontSize * 1.45f);
+    const float brand_h = ImGui::GetTextLineHeight(), brand_ascent = ImGui::GetFontBaked()->Ascent;
     ImGui::TextUnformatted("vnhook");
     if (ui::bold_font()) ImGui::PopFont();
     ImGui::SameLine();
-    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + em() * 0.35f);
+    ImGui::SetCursorPosY(top + brand_ascent - ImGui::GetFontBaked()->Ascent);
     ui::text_dim("library");
-    ImGui::SameLine(ImGui::GetContentRegionMax().x - ImGui::GetFrameHeight() * 2 - ImGui::GetStyle().ItemSpacing.x);
-    ImGui::SetCursorPosY(ImGui::GetCursorPosY() - em() * 0.1f);
-    if (ImGui::Button("+", ImVec2(ImGui::GetFrameHeight(), ImGui::GetFrameHeight()))) ImGui::OpenPopup("##add");
+    const float bs = ImGui::GetFrameHeight();
+    const float buttons_y = top + (brand_h - bs) * 0.5f;
+    ImGui::SameLine(ImGui::GetContentRegionMax().x - bs * 2 - ImGui::GetStyle().ItemSpacing.x);
+    ImGui::SetCursorPosY(buttons_y);
+    if (ImGui::Button("+", ImVec2(bs, bs))) ImGui::OpenPopup("##add");
     ImGui::SetItemTooltip("Add a game");
+    const ImVec2 add_at(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + em() * 0.25f);
     ImGui::SameLine();
-    if (ImGui::Button("\xE2\x9A\x99", ImVec2(ImGui::GetFrameHeight(), ImGui::GetFrameHeight()))) open_settings_ = true;
+    ImGui::SetCursorPosY(buttons_y);
+    if (ImGui::Button("\xE2\x9A\x99", ImVec2(bs, bs))) open_settings_ = true;
     ImGui::SetItemTooltip("Settings");
+    ImGui::SetNextWindowPos(add_at, ImGuiCond_Appearing);
     if (ImGui::BeginPopup("##add")) {
         if (ImGui::MenuItem("Add from Steam...")) open_add_steam_ = true;
         if (ImGui::MenuItem("Add a game on this computer...")) add_local_game_dialog();
@@ -539,11 +583,15 @@ void App::draw_sidebar(float width, float height) {
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::InputTextWithHint("##search", "Search", &search_);
 
-    // Home.
+    // Home. Text in the rows starts where the search box's does.
+    const float row_pad = ImGui::GetStyle().FramePadding.x;
     ImGui::Spacing();
     {
+        if (sidebar_row("##all", selected_.empty(), ImGui::GetFrameHeight())) selected_.clear();
         const std::string label = "All games  (" + std::to_string(lib_.games.size()) + ")";
-        if (ImGui::Selectable(label.c_str(), selected_.empty(), 0, ImVec2(0, em() * 1.6f))) selected_.clear();
+        const ImVec2 p0 = ImGui::GetItemRectMin(), p1 = ImGui::GetItemRectMax();
+        ImGui::GetWindowDrawList()->AddText(ImVec2(p0.x + row_pad, (p0.y + p1.y - ImGui::GetTextLineHeight()) * 0.5f),
+                                            color::kText, label.c_str());
     }
     ImGui::Separator();
 
@@ -567,7 +615,7 @@ void App::draw_sidebar(float width, float height) {
     for (Game* g : list) {
         ImGui::PushID(g->id.c_str());
         const bool sel = selected_ == g->id;
-        if (ImGui::Selectable("##row", sel, ImGuiSelectableFlags_AllowDoubleClick, ImVec2(0, row_h))) {
+        if (sidebar_row("##row", sel, row_h, ImGuiSelectableFlags_AllowDoubleClick)) {
             selected_ = g->id;
             if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) play_id = g->id;
         }
@@ -582,12 +630,12 @@ void App::draw_sidebar(float width, float height) {
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const float pad = em() * 0.3f;
         const float th = row_h - pad * 2, tw = th * 2.0f / 3.0f;
-        const ImVec2 c0(p0.x + pad, p0.y + pad), c1(c0.x + tw, c0.y + th);
+        const ImVec2 c0(p0.x + row_pad, p0.y + pad), c1(c0.x + tw, c0.y + th);
         if (const Texture* t = images_.get(art_path(*g, 0))) image_fill(dl, *t, c0, c1, em() * 0.2f);
         else placeholder(dl, g->title, c0, c1, em() * 0.2f);
 
         const float tx = c1.x + em() * 0.65f;
-        const float avail = p1.x - tx - pad;
+        const float avail = p1.x - tx - row_pad;
         const bool playing = session_ && session_->active() && session_->game_id() == g->id;
         dl->AddText(ImVec2(tx, p0.y + row_h * 0.5f - em() * 1.05f), color::kText,
                     ui::ellipsize(g->title, avail - (playing ? em() : 0)).c_str());
@@ -598,7 +646,7 @@ void App::draw_sidebar(float width, float height) {
         dl->AddText(ImVec2(tx, p0.y + row_h * 0.5f + em() * 0.05f), playing ? color::kGood : color::kDim,
                     ui::ellipsize(playing ? "Playing" : sub, avail).c_str());
         if (playing)
-            dl->AddCircleFilled(ImVec2(p1.x - pad - em() * 0.35f, p0.y + row_h * 0.5f - em() * 0.5f), em() * 0.25f,
+            dl->AddCircleFilled(ImVec2(p1.x - row_pad - em() * 0.25f, p0.y + row_h * 0.5f - em() * 0.5f), em() * 0.25f,
                                 color::kGood);
         ImGui::PopID();
     }
@@ -649,7 +697,8 @@ void App::draw_home() {
         ImGui::Spacing();
         ImGui::Spacing();
         ImGui::SeparatorText("Tested games");
-        if (ImGui::BeginTable("##known", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+        if (ImGui::BeginTable("##known", 3,
+                              ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_PadOuterX)) {
             ImGui::TableSetupColumn("Game", ImGuiTableColumnFlags_WidthStretch, 2.2f);
             ImGui::TableSetupColumn("Where", ImGuiTableColumnFlags_WidthStretch, 0.8f);
             ImGui::TableSetupColumn("English", ImGuiTableColumnFlags_WidthStretch, 2.0f);
@@ -683,6 +732,7 @@ void App::draw_home() {
             ImGui::SeparatorText("Optional: vnlearn");
             install_offer(Extra::Learn);
         }
+        ImGui::Dummy(ImVec2(0, em()));
         ImGui::PopTextWrapPos();
         ImGui::EndChild();
         return;
@@ -812,10 +862,13 @@ void App::draw_actions(Game& g) {
         }
     }
 
+    // Two lines of status, centered on the button.
     ImGui::SameLine(0, em());
     ImGui::BeginGroup();
     const float line_y = ImGui::GetCursorPosY();
-    ImGui::SetCursorPosY(line_y + em() * 0.15f);
+    const float line_h = ImGui::GetTextLineHeight(), line_gap = em() * 0.3f;
+    const float text_y = line_y + (big.y - line_h * 2 - line_gap) * 0.5f;
+    ImGui::SetCursorPosY(text_y);
     if (mine) {
         const Session::State st = session_->state();
         const ImU32 c = st == Session::State::Failed ? color::kError
@@ -844,7 +897,7 @@ void App::draw_actions(Game& g) {
         ImGui::TextUnformatted(g.last_played ? ("Last played " + ui::format_ago(g.last_played, sys::unix_time())).c_str()
                                              : "Not played yet");
     }
-    ImGui::SetCursorPosY(line_y + em() * 1.35f);
+    ImGui::SetCursorPosY(text_y + line_h + line_gap);
     {
         // The running session counts too; it is added to the total when it ends.
         int64_t seconds = g.play_seconds;
@@ -854,17 +907,22 @@ void App::draw_actions(Game& g) {
     }
     ImGui::EndGroup();
 
-    // Right-hand buttons.
+    // Right-hand buttons, centered on the big one.
     const float bw = ImGui::CalcTextSize("Folder").x + ImGui::GetStyle().FramePadding.x * 2;
     const float mw = ImGui::GetFrameHeight();
+    const float buttons_y = line_y + (big.y - ImGui::GetFrameHeight()) * 0.5f;
     ImGui::SameLine(ImGui::GetContentRegionMax().x - bw - mw - ImGui::GetStyle().ItemSpacing.x);
-    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (big.y - ImGui::GetFrameHeight()) * 0.5f);
+    ImGui::SetCursorPosY(buttons_y);
     ImGui::BeginDisabled(!fs::is_dir(g.dir));
     if (ImGui::Button("Folder")) sys::open_folder(g.dir);
     ImGui::EndDisabled();
     ImGui::SetItemTooltip("Open the game's folder");
     ImGui::SameLine();
+    ImGui::SetCursorPosY(buttons_y);
     if (ImGui::Button("...", ImVec2(mw, 0))) ImGui::OpenPopup("##more");
+    // The menu opens under the button, at its right edge.
+    ImGui::SetNextWindowPos(ImVec2(ImGui::GetItemRectMax().x, ImGui::GetItemRectMax().y + em() * 0.25f),
+                            ImGuiCond_Appearing, ImVec2(1.0f, 0.0f));
     if (ImGui::BeginPopup("##more")) {
         if (g.source == Source::Steam && ImGui::MenuItem("Show in Steam")) sys::open_url(steam_store_url(g.steam_app));
         if (ImGui::MenuItem("Open the logs folder")) {
@@ -967,7 +1025,7 @@ void App::draw_tab_game(Game& g) {
         }
         const auto programs = candidate_programs(g.dir);
         if (programs.size() > 1) {
-            ImGui::SetNextItemWidth(-FLT_MIN);
+            ImGui::SetNextItemWidth(ui::value_width());
             if (ImGui::BeginCombo("##programs", "Other programs in the folder")) {
                 for (const auto& p : programs) {
                     if (ImGui::Selectable(p.c_str(), fs::iequals(p, fs::file_name(g.exe)))) {
@@ -1076,6 +1134,7 @@ void App::draw_tab_game(Game& g) {
         }
         ui::end_form();
     }
+    ImGui::Dummy(ImVec2(0, em() * 0.5f));  // room under the last row when scrolled to the end
     ImGui::EndChild();
     if (changed) save_soon();
 }
@@ -1097,7 +1156,7 @@ void App::draw_tab_overlay(Game& g) {
         ui::text_wrapped_dim("The panel the hook draws in the game, above its message window. These settings "
                              "apply the next time the game starts.");
     }
-    if (ui::begin_form("##overlay")) {
+    if (ui::begin_form("##overlay", true)) {
         if (!p || p->overlay) {
             ui::form_section("Panel");
             changed |= ui::setting_bool("Show the panel", g.hook, "overlay", def("overlay") != "0", nullptr);
@@ -1149,6 +1208,7 @@ void App::draw_tab_overlay(Game& g) {
                                    "Where the hook serves the text feed. The translator and vnlearn follow it.");
         ui::end_form();
     }
+    ImGui::Dummy(ImVec2(0, em() * 0.5f));
     ImGui::EndChild();
     if (changed) save_soon();
 }
@@ -1174,7 +1234,7 @@ void App::draw_tab_translation(Game& g) {
                              "OpenAI-compatible API) and the hook shows the English in the game.");
     ImGui::Spacing();
 
-    if (ui::begin_form("##translation")) {
+    if (ui::begin_form("##translation", true)) {
         ui::form_label("Translator");
         {
             const bool auto_on = !(p && p->official_english);
@@ -1203,7 +1263,7 @@ void App::draw_tab_translation(Game& g) {
             const auto profiles = translate_profiles(comps_.profiles);
             std::string preview = g.translate_profile.empty() ? "Generic (no game profile)" : g.translate_profile;
             const float bw = ImGui::CalcTextSize("Browse...").x + ImGui::GetStyle().FramePadding.x * 2;
-            ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - bw - ImGui::GetStyle().ItemSpacing.x);
+            ImGui::SetNextItemWidth(ui::value_width() - bw - ImGui::GetStyle().ItemSpacing.x);
             if (ImGui::BeginCombo("##profile", preview.c_str())) {
                 if (ImGui::Selectable("Generic (no game profile)", g.translate_profile.empty())) {
                     g.translate_profile.clear();
@@ -1280,7 +1340,6 @@ void App::draw_tab_translation(Game& g) {
             changed |= ui::setting_text("Model", g.translate, "model", def_model, "The model's id on the server.");
             if (check_ && check_->done && check_->ok && check_->game == g.id && !check_->models.empty()) {
                 ui::form_label("");
-                ImGui::SetNextItemWidth(-FLT_MIN);
                 if (ImGui::BeginCombo("##models", "Models on the server")) {
                     for (const auto& m : check_->models) {
                         if (ImGui::Selectable(m.c_str())) {
@@ -1295,27 +1354,12 @@ void App::draw_tab_translation(Game& g) {
                                         "OpenAI-compatible endpoint: LM Studio's http://127.0.0.1:1234/v1, or e.g. "
                                         "https://api.openai.com/v1, or Gemini's (free tier) "
                                         "https://generativelanguage.googleapis.com/v1beta/openai.");
-            {
-                // The key: a password field.
-                ImGui::PushID("api_key");
-                const bool set = g.translate.count("api_key") > 0;
-                ImGui::TableNextRow();
-                ImGui::TableNextColumn();
-                ImGui::AlignTextToFramePadding();
-                ImGui::TextUnformatted("API key");
-                ui::help_marker("Empty: the one in Settings, then vnhook-translate.ini, then $GEMINI_API_KEY for "
-                                "Gemini, or else $LM_API_TOKEN or $OPENAI_API_KEY.");
-                ImGui::TableNextColumn();
-                ImGui::SetNextItemWidth(-FLT_MIN);
-                std::string key = set ? g.translate["api_key"] : std::string();
-                const char* hint = !lib_.settings.api_key.empty() ? "from Settings" : "none";
-                if (ImGui::InputTextWithHint("##key", hint, &key, ImGuiInputTextFlags_Password)) {
-                    if (key.empty()) g.translate.erase("api_key");
-                    else g.translate["api_key"] = key;
-                    changed = true;
-                }
-                ImGui::PopID();
-            }
+            // The key: a password field.
+            changed |= ui::setting_text("API key", g.translate, "api_key", "",
+                                        "Empty: the one in Settings, then vnhook-translate.ini, then $GEMINI_API_KEY "
+                                        "for Gemini, or else $LM_API_TOKEN or $OPENAI_API_KEY.",
+                                        !lib_.settings.api_key.empty() ? "from Settings" : "none",
+                                        ImGuiInputTextFlags_Password);
             changed |= ui::setting_choice("Reasoning effort", g.translate, "reasoning_effort",
                                           !lib_.settings.reasoning_effort.empty() ? lib_.settings.reasoning_effort
                                                                                   : ini("reasoning_effort", ""),
@@ -1379,6 +1423,7 @@ void App::draw_tab_translation(Game& g) {
         ui::text_dim(fs::join(data_dir_, "logs").c_str());
         ui::end_form();
     }
+    ImGui::Dummy(ImVec2(0, em() * 0.5f));
     ImGui::EndChild();
     if (changed) save_soon();
 }
@@ -1439,6 +1484,7 @@ void App::draw_tab_learn(Game& g) {
         }
         ui::end_form();
     }
+    ImGui::Dummy(ImVec2(0, em() * 0.5f));
     ImGui::EndChild();
     if (changed) save_soon();
 }
@@ -1534,7 +1580,12 @@ void App::draw_tab_log(Game& g) {
     }
 
     ImGui::PushStyleColor(ImGuiCol_ChildBg, color::rgb(0x101216));
-    ImGui::BeginChild("##logview", ImVec2(0, 0), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(em() * 0.6f, em() * 0.5f));
+    ImGui::BeginChild("##logview", ImVec2(0, -em() * 0.75f), ImGuiChildFlags_AlwaysUseWindowPadding,
+                      ImGuiWindowFlags_HorizontalScrollbar);
+    ImGui::PopStyleVar();
+    // The lines' text in a column after the widest source's name.
+    const float text_x = ImGui::GetCursorPosX() + ImGui::CalcTextSize(log_source_name(LogSource::Libre)).x + em();
     if (log_lines_.empty()) ui::text_dim("Nothing yet. Press Play: the hook, the translator and vnlearn report here.");
     else if (searching && log_matches_.empty()) ui::text_dim(("No line contains \"" + log_search_ + "\".").c_str());
     const std::string& needle = log_matches_for_;
@@ -1553,9 +1604,9 @@ void App::draw_tab_log(Game& g) {
             default: c = color::rgb(0xE0AF68); break;
             }
             ImGui::PushStyleColor(ImGuiCol_Text, c);
-            ImGui::Text("%-10s", log_source_name(l.source));
+            ImGui::TextUnformatted(log_source_name(l.source));
             ImGui::PopStyleColor();
-            ImGui::SameLine();
+            ImGui::SameLine(text_x);
             if (searching) {
                 // Marks behind the text. Lower-casing keeps byte offsets, and a
                 // match of whole UTF-8 characters starts and ends on them.
@@ -1683,8 +1734,12 @@ void App::draw_settings() {
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
         ImGui::AlignTextToFramePadding();
+        // The labels line up whichever mark is before them.
+        const float x = ImGui::GetCursorPosX();
+        const float mark_w = std::max(ImGui::CalcTextSize("\xE2\x9C\x93").x, ImGui::CalcTextSize("\xE2\x9C\x97").x);
         ui::text_colored(ok ? color::kGood : color::kError, ok ? "\xE2\x9C\x93" : "\xE2\x9C\x97");
-        ImGui::SameLine(0, em() * 0.35f);
+        ImGui::SameLine();
+        ImGui::SetCursorPosX(x + mark_w + em() * 0.35f);
         ImGui::TextUnformatted(label);
         if (help) ui::help_marker(help);
         ImGui::TableNextColumn();
@@ -1948,10 +2003,12 @@ void App::draw_settings() {
         }
         ui::end_form();
     }
+    ImGui::Dummy(ImVec2(0, em() * 0.5f));
     ImGui::EndChild();
 
     const float bw = em() * 6.0f;
-    ImGui::SetCursorPosX(ImGui::GetContentRegionMax().x - bw);
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + std::max(0.0f, ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeight()));
+    align_right(bw);
     if (ImGui::Button("Done", ImVec2(bw, 0)) || !open) ImGui::CloseCurrentPopup();
     draw_install_dialog();  // on top of Settings when opened from it
     ImGui::EndPopup();
@@ -2044,7 +2101,9 @@ void App::draw_add_steam() {
     }
     const std::string add_label = picked == 1 ? "Add 1 game" : "Add " + std::to_string(picked) + " games";
     const float bw = em() * 7.5f;
-    ImGui::SetCursorPosX(ImGui::GetContentRegionMax().x - bw * 2 - ImGui::GetStyle().ItemSpacing.x);
+    // At the bottom, also when there is no list above them.
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + std::max(0.0f, ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeight()));
+    align_right(buttons_width(2, bw));
     if (ImGui::Button("Cancel", ImVec2(bw, 0)) || !open) ImGui::CloseCurrentPopup();
     ImGui::SameLine();
     ImGui::BeginDisabled(picked == 0);
@@ -2080,10 +2139,12 @@ void App::draw_add_local() {
     const bool ok = fs::is_file(local_path_);
     if (!local_path_.empty() && !ok) ui::text_colored(color::kWarn, "No such file.");
     ImGui::Spacing();
-    if (ImGui::Button("Cancel") || !open) ImGui::CloseCurrentPopup();
+    const float bw = em() * 6.0f;
+    align_right(buttons_width(2, bw));
+    if (ImGui::Button("Cancel", ImVec2(bw, 0)) || !open) ImGui::CloseCurrentPopup();
     ImGui::SameLine();
     ImGui::BeginDisabled(!ok);
-    if (ImGui::Button("Add")) {
+    if (ui::colored_button("Add", color::kAccent, color::rgb(0x82ADFF), ImVec2(bw, 0))) {
         add_game(make_local_game(local_path_));
         ImGui::CloseCurrentPopup();
     }
@@ -2105,6 +2166,7 @@ void App::draw_confirm_remove() {
     ImGui::Text("Remove %s from the library?", g->title.c_str());
     ui::text_dim("Its settings here are forgotten; the game itself stays installed.");
     ImGui::Spacing();
+    align_right(buttons_width(2, em() * 6));
     if (ImGui::Button("Cancel", ImVec2(em() * 6, 0))) {
         remove_id_.clear();
         ImGui::CloseCurrentPopup();
@@ -2143,6 +2205,7 @@ void App::draw_confirm_quit() {
         ui::text_dim("Quitting stops it; installing it again later carries on where it stopped.");
     }
     ImGui::Spacing();
+    align_right(buttons_width(2, em() * 6));
     if (ImGui::Button("Cancel", ImVec2(em() * 6, 0))) ImGui::CloseCurrentPopup();
     ImGui::SameLine();
     if (ui::colored_button("Quit", color::kStop, color::kStopHover, ImVec2(em() * 6, 0))) {
@@ -2307,7 +2370,7 @@ void App::draw_nag(float height) {
     const S st = li ? li->state() : S::Checking;
     const bool busy = li && st == S::Installing;
     ImGui::PushStyleColor(ImGuiCol_ChildBg, busy ? color::rgb(0x18233A) : color::rgb(0x2E2614));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(em() * 0.9f, (height - ImGui::GetFrameHeight()) * 0.5f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(em() * 0.75f, (height - ImGui::GetFrameHeight()) * 0.5f));
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0.0f);
     ImGui::BeginChild("##nag", ImVec2(0, height), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar);
     ImGui::PopStyleVar(2);
@@ -2490,15 +2553,23 @@ void App::draw_install_dialog() {
     ImGui::PopTextWrapPos();
 
     ImGui::Spacing();
+    // "Don't install" on the left, the buttons on the right.
     const float bw = em() * 7.5f;
     const std::string dont = "Don't install " + name;
+    if (st == S::Failed || st == S::Cancelled || st == S::NeedPython) {
+        ImGui::AlignTextToFramePadding();
+        if (ImGui::TextLink(dont.c_str())) decline();
+        ImGui::SameLine();
+    }
     switch (st) {
     case S::Ready:
-        if (ui::colored_button("Install", color::kAccent, color::rgb(0x82ADFF), ImVec2(bw, 0))) li.install();
-        ImGui::SameLine();
+        align_right(buttons_width(2, bw));
         if (ImGui::Button("Cancel", ImVec2(bw, 0))) decline();  // changed their mind
+        ImGui::SameLine();
+        if (ui::colored_button("Install", color::kAccent, color::rgb(0x82ADFF), ImVec2(bw, 0))) li.install();
         break;
     case S::Installing:
+        align_right(bw * 1.3f + ImGui::GetStyle().ItemSpacing.x + bw);
         if (ImGui::Button("Stop installing", ImVec2(bw * 1.3f, 0))) li.cancel();
         ImGui::SameLine();
         if (ImGui::Button("Hide", ImVec2(bw, 0))) close = true;
@@ -2506,22 +2577,22 @@ void App::draw_install_dialog() {
         break;
     case S::Failed:
     case S::Cancelled:
-        if (ImGui::Button("Try again", ImVec2(bw, 0))) li.install();
-        ImGui::SameLine();
+        align_right(buttons_width(2, bw));
         if (ImGui::Button("Close", ImVec2(bw, 0))) close = true;
-        ImGui::SameLine(0, em());
-        if (ImGui::TextLink(dont.c_str())) decline();
+        ImGui::SameLine();
+        if (ImGui::Button("Try again", ImVec2(bw, 0))) li.install();
         break;
     case S::NeedPython:
+        align_right(bw);
         if (ImGui::Button("Close", ImVec2(bw, 0))) close = true;
         ImGui::SetItemTooltip("A reminder stays at the bottom of the window");
-        ImGui::SameLine(0, em());
-        if (ImGui::TextLink(dont.c_str())) decline();
         break;
     case S::Checking:
+        align_right(bw);
         if (ImGui::Button("Cancel", ImVec2(bw, 0))) decline();
         break;
     case S::Done:
+        align_right(bw);
         if (ImGui::Button("Close", ImVec2(bw, 0))) close = true;
         break;
     }
