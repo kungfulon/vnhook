@@ -449,6 +449,207 @@ function wordsChanged() {
   W.timer = setTimeout(() => loadWords(), 1500);
 }
 
+// --- phrases page ---------------------------------------------------------------------
+// Collocations, set phrases and grammar patterns found in the lines the game has
+// shown; the tutor teaches one for use outside the game and checks a sentence with it.
+const P = { rows: [], kind: "collocation", game: null, seq: 0, timer: null, sel: null, lines: [], lesson: null };
+const PHRASES_PAGE = 100;
+const PHRASE_HINTS = {
+  collocation: "Words that go together: learn them as one piece. The more often one comes up, the surer it is.",
+  phrase: "Expressions the dictionary lists as a whole, in whatever form the game used them.",
+  grammar: "Patterns to build your own sentences with.",
+};
+const phraseId = (c) => `${c.kind}|${c.key}`;
+
+async function loadPhrases(more = false) {
+  const seq = ++P.seq;
+  const q = new URLSearchParams({
+    kind: P.kind, limit: more ? PHRASES_PAGE : Math.max(PHRASES_PAGE, P.rows.length),
+    offset: more ? P.rows.length : 0, hide_known: $("#ph-hide-known").checked,
+  });
+  if (P.game != null) q.set("game", P.game);
+  try {
+    const r = await api("GET", `/api/chunks?${q}`);
+    if (seq !== P.seq) return;  // a newer request is on its way
+    P.rows = more ? P.rows.concat(r.chunks) : r.chunks;
+    renderPhrases(r);
+  } catch (err) {
+    if (seq === P.seq) toast(err.message, true);
+  }
+}
+
+function renderPhrases(r) {
+  $("#ph-game").innerHTML = `<option value="*">All games</option>` + r.games.map((g) =>
+    `<option value="${esc(g.id)}">${esc(g.title)} · ${num(g.lines)} lines</option>`).join("");
+  $("#ph-game").value = r.game;
+  for (const b of $$("#ph-kinds button")) {
+    b.classList.toggle("on", b.dataset.kind === r.kind);
+    b.setAttribute("aria-pressed", b.dataset.kind === r.kind);
+    $(".count", b).textContent = num(r.totals[b.dataset.kind]);
+  }
+  $("#ph-hint").textContent = PHRASE_HINTS[r.kind];
+  renderPhraseList();
+  const empty = $("#ph-empty");
+  empty.hidden = P.rows.length > 0;
+  empty.textContent = r.totals[r.kind] ? "You know every one here." : "None yet: they are found in the lines the game shows.";
+  $("#ph-more").hidden = P.rows.length >= r.total;
+  $("#ph-more").textContent = `Show more (${num(r.total - P.rows.length)} left)`;
+}
+
+function renderPhraseList() {
+  const sel = P.sel && phraseId(P.sel);
+  $("#ph-list").innerHTML = P.rows.map((c, i) =>
+    `<li><button type="button" data-i="${i}" class="${[c.known ? "known" : "", phraseId(c) === sel ? "sel" : ""].join(" ").trim()}">` +
+    `<span class="jp">${esc(c.text)}</span><span class="mean small">${esc(c.meaning)}</span>` +
+    `<span class="n small" title="Lines it is in">${c.known ? "✓ " : ""}×${num(c.count)}</span></button></li>`).join("");
+}
+
+async function selectPhrase(c) {
+  P.sel = c;
+  P.lines = [];
+  P.lesson = null;
+  renderPhraseList();
+  $("#ph-none").hidden = true;
+  const body = $("#ph-body");
+  body.hidden = false;
+  body.innerHTML = `
+    <div class="ph-text">${esc(c.text)}</div>
+    ${c.reading ? `<div class="muted">${esc(c.reading)}</div>` : ""}
+    <p>${esc(c.meaning)}</p>
+    <div class="wd-actions">
+      <button class="primary" data-act="explain">How do I use it?</button>
+      <button class="ghost" data-act="deck">+ Deck</button>
+      <button class="ghost" data-act="known">${c.known ? "✓ Known" : "Mark known"}</button>
+    </div>
+    <div id="ph-lesson"></div>
+    <div class="section-title">In the game</div>
+    <div id="ph-lines"><span class="spinner"></span></div>
+    <div class="section-title">Your turn</div>
+    <form id="ph-practice" class="ph-practice">
+      <textarea rows="2" lang="ja" aria-label="Your sentence" placeholder="Write a sentence about your own life with it (Ctrl+Enter to check)"></textarea>
+      <div class="ask-row"><button type="submit" class="primary">Check my sentence</button></div>
+    </form>
+    <div id="ph-result"></div>`;
+  $("#ph-practice").onsubmit = (e) => { e.preventDefault(); checkSentence(c); };
+  $("#ph-practice textarea").onkeydown = (e) => {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) $("#ph-practice").requestSubmit();
+  };
+  try {
+    const q = new URLSearchParams({ kind: c.kind, key: c.key });
+    if ($("#ph-game").value) q.set("game", $("#ph-game").value);
+    const d = await api("GET", `/api/chunks/detail?${q}`);
+    if (P.sel !== c) return;
+    P.lines = d.lines;
+    $("#ph-lines").innerHTML = d.lines.map((l) =>
+      `<p class="ph-line"><span class="jp">${l.name ? `<span class="muted small">${esc(l.name)}</span> ` : ""}` +
+      `${esc(l.text).replace(esc(l.surface), (m) => `<b>${m}</b>`)}</span> ` +
+      `<button class="link small" data-line="${l.id}">Open</button>` +
+      (l.official ? `<span class="en">${esc(l.official)}</span>` : "") + `</p>`).join("");
+    if (d.lesson && !P.lesson) showLesson(d.lesson);
+  } catch (err) {
+    if (P.sel === c) $("#ph-lines").innerHTML = `<p class="error">${esc(err.message)}</p>`;
+  }
+}
+
+const exampleHTML = (x) => `<p class="ph-ex">${x.situation ? `<span class="muted small">${esc(x.situation)}</span><br>` : ""}` +
+  `<span class="jp">${esc(x.japanese)}</span> <span class="muted small">${esc(x.reading)}</span>` +
+  `<span class="en">${esc(x.translation ?? x.meaning)}</span></p>`;
+
+function showLesson(r) {
+  P.lesson = r;
+  const part = (title, html) => (html ? `<div class="section-title">${title}</div>${html}` : "");
+  const button = $("#ph-body [data-act=explain]");
+  button.hidden = true;
+  $("#ph-lesson").innerHTML = `<p class="translation">${esc(r.meaning)}</p>${md(r.usage)}` +
+    part("In real life", r.real_life && `<div class="ph-real">${md(r.real_life)}</div>`) +
+    part("Variations", r.variations.map(exampleHTML).join("")) +
+    part("Everyday examples", r.examples.map((x, i) =>
+      exampleHTML(x).replace("</p>", ` <button class="add" data-ex="${i}">+ Deck</button></p>`)).join("")) +
+    part("Watch out", r.mistakes && md(r.mistakes)) +
+    part("Related", r.related.map(exampleHTML).join("")) +
+    `<div class="card-foot"><span class="muted small">${esc((r._cached ? "cached · " : "") + (r._info || ""))}</span>` +
+    `<button class="link small" data-act="again">Regenerate</button></div>`;
+}
+
+async function explainPhrase(c, force = false) {
+  const box = $("#ph-lesson"), button = $("#ph-body [data-act=explain]");
+  button.disabled = true;
+  box.innerHTML = `<p><span class="spinner"></span>Asking ${esc(S.backendLabel || "the tutor")}…</p>`;
+  try {
+    const r = await api("POST", "/api/chunks/explain", { kind: c.kind, key: c.key, force });
+    if (P.sel === c) showLesson(r);
+  } catch (err) {
+    if (P.sel === c) { box.innerHTML = `<p class="error">${esc(err.message)}</p>`; button.hidden = false; }
+  }
+  button.disabled = false;
+}
+
+async function checkSentence(c) {
+  const sentence = $("#ph-practice textarea").value.trim(), box = $("#ph-result"), button = $("#ph-practice button");
+  if (!sentence || button.disabled) return;
+  button.disabled = true;
+  box.innerHTML = `<p><span class="spinner"></span>Checking…</p>`;
+  try {
+    const r = await api("POST", "/api/chunks/practice", { kind: c.kind, key: c.key, sentence });
+    if (P.sel !== c) return;
+    const verdict = { natural: "Natural", understandable: "Understandable, but not quite", wrong: "Not right yet" }[r.verdict] || r.verdict;
+    box.innerHTML = `<p class="verdict ${esc(r.verdict)}">${esc(verdict)}</p>` +
+      exampleHTML({ japanese: r.corrected, reading: r.reading, translation: r.translation }) + md(r.feedback) +
+      `<button class="add" data-act="mine">+ Deck</button>`;
+    P.mine = { sentence: r.corrected, translation: r.translation };
+  } catch (err) {
+    if (P.sel === c) box.innerHTML = `<p class="error">${esc(err.message)}</p>`;
+  }
+  button.disabled = false;
+}
+
+// A card for the phrase, with a line of the game or an everyday sentence.
+function addPhraseCard(c, button, { sentence, translation, line_id = null }) {
+  api("POST", "/api/deck", { word: c.text, reading: c.reading, meaning: P.lesson?.meaning || c.meaning, sentence, translation, line_id, note: "" })
+    .then(() => { button.textContent = "✓ Added"; button.classList.add("done"); })
+    .catch((err) => toast(err.message, true));
+}
+
+async function openLine(id) {
+  try {
+    if (!S.lines.has(id)) {
+      const line = await api("GET", `/api/lines/${id}`);
+      S.lines.set(id, line);
+      S.order.push(id);
+      S.order.sort((a, b) => a - b);
+      renderHistory();
+    }
+    showTab("study");
+    show(id);
+  } catch (err) { toast(err.message, true); }
+}
+
+async function onPhraseClick(e) {
+  const b = e.target.closest("button"), c = P.sel;
+  if (!b || !c || b.classList.contains("done")) return;
+  const act = b.dataset.act, first = P.lines[0];
+  if (b.dataset.line) openLine(+b.dataset.line);
+  else if (b.dataset.ex) addPhraseCard(c, b, { sentence: P.lesson.examples[+b.dataset.ex].japanese, translation: P.lesson.examples[+b.dataset.ex].translation });
+  else if (act === "explain") explainPhrase(c);
+  else if (act === "again") explainPhrase(c, true);
+  else if (act === "mine") addPhraseCard(c, b, P.mine);
+  else if (act === "deck") addPhraseCard(c, b, { sentence: first?.text || "", translation: first?.official || "", line_id: first?.id ?? null });
+  else if (act === "known") {
+    try {
+      await api("POST", "/api/chunks/known", { kind: c.kind, key: c.key, known: !c.known });
+      c.known = !c.known;
+      b.textContent = c.known ? "✓ Known" : "Mark known";
+      loadPhrases();
+    } catch (err) { toast(err.message, true); }
+  }
+}
+
+function phrasesChanged() {
+  if (!$("#tab-phrases").classList.contains("active")) return;
+  clearTimeout(P.timer);
+  P.timer = setTimeout(() => loadPhrases(), 1500);
+}
+
 // --- known words & deck ----------------------------------------------------------------
 async function setKnown(lemmas, known) {
   try { await api("POST", "/api/known", { lemmas, known }); } catch (err) { toast(err.message, true); }
@@ -558,6 +759,7 @@ function connectEvents() {
       if (S.follow || S.cur == null) show(ev.line.id, { follow: true });
       else if (ev.line.id === S.cur) renderCurrent();
       wordsChanged();
+      phrasesChanged();
     } else if (ev.type === "explain") {
       if (ev.status === "pending") S.pending.add(ev.line_id);
       else {
@@ -641,6 +843,7 @@ function showTab(name) {
   if (name === "deck") loadDeck();
   if (name === "dict") $("#dict-q").focus();
   if (name === "words") loadWords();
+  if (name === "phrases") loadPhrases();
 }
 
 function wire() {
@@ -678,6 +881,26 @@ function wire() {
       setKnown([w.lemma], w.known);
     } else if (b.dataset.deck != null && !b.classList.contains("done")) addWordCard(w, b);
   };
+
+  const kind = recall("phrasesKind", "collocation");
+  if (kind in PHRASE_HINTS) P.kind = kind;
+  $("#ph-kinds").onclick = (e) => {
+    const b = e.target.closest("button[data-kind]");
+    if (b) { P.kind = b.dataset.kind; store("phrasesKind", P.kind); P.rows = []; loadPhrases(); }
+  };
+  $("#ph-game").onchange = (e) => { P.game = e.target.value; P.rows = []; loadPhrases(); };
+  const hidePhrases = $("#ph-hide-known");
+  hidePhrases.checked = recall("phrasesHideKnown", "0") === "1";
+  hidePhrases.onchange = () => { store("phrasesHideKnown", hidePhrases.checked ? "1" : "0"); P.rows = []; loadPhrases(); };
+  $("#ph-more").onclick = () => loadPhrases(true);
+  $("#ph-list").onclick = (e) => {
+    const b = e.target.closest("button[data-i]");
+    if (!b) return;
+    selectPhrase(P.rows[+b.dataset.i]);
+    // In a narrow window the details are below the list.
+    if (matchMedia("(max-width: 920px)").matches) $(".ph-detail").scrollIntoView({ behavior: "smooth" });
+  };
+  $("#ph-body").onclick = onPhraseClick;
 
   $("#line-text").onclick = (e) => {
     const el = e.target.closest(".w.c");

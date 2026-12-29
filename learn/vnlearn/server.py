@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import re
 from pathlib import Path
 from typing import Callable
 
@@ -12,6 +13,7 @@ from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import config
+from .chunks import GRAMMAR_MEANING, KINDS, find_chunks
 from .dictionary import Dictionary
 from .feed import run_feed
 from .hanviet import HanViet
@@ -112,14 +114,30 @@ def create_app(settings: config.Settings | None = None, store: Store | None = No
         background.add(task)
         task.add_done_callback(background.discard)
 
+    def count_lines(analyses: dict[int, dict]) -> None:
+        store.save_words({i: counted_words(a["words"]) for i, a in analyses.items()}, COUNT_VERSION,
+                         {i: find_chunks(a, analyzer.dict) for i, a in analyses.items()})
+
+    def pick_game(game: str | None) -> tuple[str, list[dict]]:
+        """The game to show counts for, and the games there are. `game` is a
+        game's id (Settings.game_id; "" for lines from before games were
+        recorded) or "*" for every game; without it, or for a game with no
+        lines, the current game if it has lines, else every game."""
+        profiles = config.game_profiles()
+        games = [{**g, "title": config.game_name(g["id"], profiles)} for g in store.word_games()]
+        ids = {g["id"] for g in games}
+        if game is None or (game != "*" and game not in ids):
+            current = settings.game_id()
+            game = current if current in ids else "*"
+        return game, games
+
     async def count_earlier_lines() -> None:
-        """Counts the words of the lines that aren't counted yet (stored before
+        """Counts the words and chunks of the lines that aren't counted yet (stored before
         the word counter, or by an analysis that counted differently), a batch
         at a time so that the feed and the page keep going."""
         async with counting:
-            while rows := store.lines_to_count(COUNT_VERSION):
-                store.save_words({r["id"]: counted_words(analyzer.analyze(r["text"])["words"]) for r in rows},
-                                 COUNT_VERSION)
+            while rows := store.lines_to_count(COUNT_VERSION, 50):
+                count_lines({r["id"]: analyzer.analyze(r["text"]) for r in rows})
                 await asyncio.sleep(0)
 
     # --- feed from the game ----------------------------------------------------
@@ -154,7 +172,7 @@ def create_app(settings: config.Settings | None = None, store: Store | None = No
             state["last_text_id"] = line_id
         line = get_line(line_id)
         shown = payload(line)
-        store.save_words({line_id: counted_words(shown["words"])}, COUNT_VERSION)
+        count_lines({line_id: shown})
         await broker.publish({"type": "line", "line": shown})
         if settings.auto_explain and kind == "text":
             spawn(explain_in_background(line))
@@ -277,16 +295,9 @@ def create_app(settings: config.Settings | None = None, store: Store | None = No
     @app.get("/api/words")
     async def words(game: str | None = None, hide_known: bool = False, limit: int = 100, offset: int = 0):
         """The Words page: how often each word occurs in the lines the game has
-        shown. `game` is a game's id (Settings.game_id; "" for lines from
-        before games were recorded) or "*" for every game; without it, or for
-        a game with no lines, the current game if it has lines, else every game."""
+        shown. `game`: see pick_game."""
         await count_earlier_lines()
-        profiles = config.game_profiles()
-        games = [{**g, "title": config.game_name(g["id"], profiles)} for g in store.word_games()]
-        ids = {g["id"] for g in games}
-        if game is None or (game != "*" and game not in ids):
-            current = settings.game_id()
-            game = current if current in ids else "*"
+        game, games = pick_game(game)
         scope = None if game == "*" else game
         # Grouping a whole game's words takes a few tenths of a second: not on the event loop.
         stats, rows = await asyncio.to_thread(lambda: (
@@ -307,6 +318,91 @@ def create_app(settings: config.Settings | None = None, store: Store | None = No
             })
         total = stats["distinct_words"] - (stats["known_distinct"] if hide_known else 0)
         return {"game": game, "games": games, "stats": stats, "total": total, "words": out}
+
+    # --- the Phrases page: collocations, set phrases, grammar patterns
+    def chunk_lines(kind: str, key: str, game: str | None = None) -> list[dict]:
+        lines = store.chunk_lines(kind, key, None if game in (None, "*") else game)
+        if not lines:
+            raise HTTPException(404, "no line has this phrase")
+        return lines
+
+    def chunk_meaning(kind: str, key: str, text: str) -> tuple[str, str]:
+        """(reading, meaning) known offline. A collocation gets its words' meanings."""
+        if kind == "grammar":
+            return "", GRAMMAR_MEANING.get(key, "")
+        if not analyzer.dict:
+            return "", ""
+        if kind == "phrase":
+            entry = analyzer.dict.expression(key)
+            if not entry:
+                return "", ""
+            senses = [s for s in entry.senses if "exp" in s.pos]
+            return entry.kana[0] if entry.kanji and entry.kana else "", "; ".join(", ".join(s.glosses[:3]) for s in senses[:2])
+        words = analyzer.analyze(text)["words"]
+        reading = "".join(w["reading"] or w["surface"] for w in words)
+        glosses = []
+        for w in words:
+            if w["content"] and w["base"] != "する":
+                meaning = re.sub(r"\s*\([^)]*\)", "", analyzer.meaning(w["lemma"], w["lemma_reading"], w["pos"]))
+                if short := re.split("[;,]", meaning)[0].strip():
+                    glosses.append(f"{w['base']} {short}")
+        return reading if reading != text else "", " + ".join(glosses)
+
+    @app.get("/api/chunks")
+    async def chunks(kind: str = "collocation", game: str | None = None, hide_known: bool = False,
+                     limit: int = 100, offset: int = 0):
+        if kind not in KINDS:
+            raise HTTPException(400, "unknown kind")
+        await count_earlier_lines()
+        game, games = pick_game(game)
+        scope = None if game == "*" else game
+        totals, (total, rows) = await asyncio.to_thread(lambda: (
+            store.chunk_totals(scope),
+            store.chunk_frequency(kind, scope, hide_known, max(1, min(limit, 500)), max(0, offset))))
+        out = []
+        for r in rows:
+            reading, meaning = chunk_meaning(kind, r["key"], r["text"])
+            out.append({"kind": kind, "key": r["key"], "text": r["text"], "count": r["count"],
+                        "known": bool(r["known"]), "reading": reading, "meaning": meaning})
+        return {"kind": kind, "game": game, "games": games, "totals": {k: totals.get(k, 0) for k in KINDS},
+                "total": total, "chunks": out}
+
+    @app.get("/api/chunks/detail")
+    async def chunk_detail(kind: str, key: str, game: str | None = None):
+        """The lines a chunk is in, and the tutor's lesson if it was asked for before."""
+        lines = [{"id": l["id"], "name": l["name"], "text": strip_game_ruby(l["text"])[0], "surface": l["surface"],
+                  "official": l["official"]} for l in chunk_lines(kind, key, game)]
+        cached = store.explanation(tutor.chunk_key(kind, key))
+        return {"lines": lines, "lesson": {**cached["result"], "_info": cached["backend"], "_cached": True} if cached else None}
+
+    @app.post("/api/chunks/explain")
+    async def explain_chunk(body: dict = Body(...)):
+        kind, key = str(body.get("kind", "")), str(body.get("key", ""))
+        lines = chunk_lines(kind, key)
+        try:
+            return await tutor.explain_chunk(kind, key, lines[0]["chunk_text"], lines[:3], force=bool(body.get("force")))
+        except LLMError as e:
+            raise HTTPException(502, str(e))
+
+    @app.post("/api/chunks/practice")
+    async def practice_chunk(body: dict = Body(...)):
+        kind, key = str(body.get("kind", "")), str(body.get("key", ""))
+        sentence = str(body.get("sentence", "")).strip()[:500]
+        if not sentence:
+            raise HTTPException(400, "write a sentence first")
+        lines = chunk_lines(kind, key)
+        try:
+            return await tutor.check_sentence(kind, lines[0]["chunk_text"], lines[:1], sentence)
+        except LLMError as e:
+            raise HTTPException(502, str(e))
+
+    @app.post("/api/chunks/known")
+    async def set_chunk_known(body: dict = Body(...)):
+        kind, key = str(body.get("kind", "")), str(body.get("key", ""))
+        if kind not in KINDS or not key:
+            raise HTTPException(400, "kind and key are required")
+        store.set_chunk_known(kind, key, bool(body.get("known", True)))
+        return {"ok": True}
 
     @app.get("/api/deck")
     async def deck():

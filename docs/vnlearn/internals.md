@@ -41,9 +41,17 @@ vnhook.dll ──TCP──▶ feed.py ──▶ store.py (SQLite) ──▶ serv
   running total for coverage. A line counted by another analysis
   (`line.words_v` isn't `nlp.COUNT_VERSION`: history from before the counter,
   or a message whose text grew) is counted again, a batch at a time, when the
-  page asks. Bump `COUNT_VERSION` when the analysis changes which words a line
-  has. `Analyzer.meaning` takes the JMdict entry and senses of the word's part
+  page asks. Bump `COUNT_VERSION` when the analysis changes which words or
+  chunks a line has. `Analyzer.meaning` takes the JMdict entry and senses of the word's part
   of speech, so the conjunction で reads "so, therefore", not 出 or the particle.
+* `chunks.py` finds the Phrases page's chunks in the same analysis, offline.
+  Grammar patterns are regular expressions (`PATTERNS`, longer ones first) that
+  must start where a token starts. Set phrases are runs of words that JMdict
+  lists as an expression, as they stand or with the last word in its dictionary
+  form. Collocations go by part of speech, keyed by lemma so that spellings and
+  conjugations count together; stop lists drop the words that go with anything.
+  `store.py` keeps them in `line_chunk`, counted together with the words
+  (`line.words_v`), and `known_chunk` holds the ones marked known.
 * `tutor.py` holds the prompts. The system prompt carries your level, language
   and game notes; each request includes the previous few lines for context. The
   schemas are strict JSON, so every backend can enforce them.
@@ -54,5 +62,5 @@ vnhook.dll ──TCP──▶ feed.py ──▶ store.py (SQLite) ──▶ serv
 * `llm/anthropic_api.py` uses the official SDK with `output_config.format`.
   `llm/openai_api.py` sends `response_format: json_schema`.
 
-Tests, from `learn/`: `.venv/Scripts/python.exe -m pytest` (91 tests: analysis, dictionary search, Hán Việt, storage, word counts, each
+Tests, from `learn/`: `.venv/Scripts/python.exe -m pytest` (analysis, dictionary search, Hán Việt, storage, word counts, phrases, each
 backend against a fake, the HTTP API, the feed, game profiles).

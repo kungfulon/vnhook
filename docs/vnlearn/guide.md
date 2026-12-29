@@ -25,6 +25,9 @@ web page:
 * **Word counts:** the Words page ranks the words of the game's text by how
   often they come up, with their meanings and how much of the text they cover,
   so you can learn the ones that matter most for the game first.
+* **Phrases page:** collocations (約束を守る), set phrases (気がする) and grammar
+  patterns (～てしまう) found in the game's lines. The tutor teaches how to use
+  one in real life and checks the sentences you write with it.
 * **Study tools:** mark known words, so unknown ones stay underlined; a
   vocabulary deck that keeps each word's sentence and translation; Anki export.
 * **Official translations:** for a game that ships one, its English appears under
@@ -110,6 +113,24 @@ come up. It counts what you have read so far, not the game's whole script.
 * Each word has **Mark known** and **+ Deck** (the card takes the line the word
   first appeared in); click the word to look it up. **Hide known words** keeps
   the others numbered by their place among all words.
+
+**Phrases** lists what is worth learning as one piece, from the lines the game
+has shown you, most frequent first. Games, repeated lines and **Hide known**
+work as on the Words page.
+
+* **Collocations** are words that go together: noun + particle + verb or
+  adjective, adverb + verb, adjective + noun. They are found by part of speech,
+  so one that came up once may be a chance pairing; frequent ones are surer.
+* **Set phrases** are expressions JMdict lists, in whatever form the game used
+  them (気がした is 気がする).
+* **Grammar patterns** come from a built-in list, so rarer patterns are missing;
+  **Explain line** covers those.
+
+Click one to see its lines from the game, with **+ Deck** and **Mark known**.
+**How do I use it?** asks the tutor what fits in it, whether people really say
+it and to whom, for variations, everyday examples and common mistakes. Under
+**Your turn**, write a sentence of your own and the tutor corrects it. Only these
+two use the AI backend.
 
 `python -m vnlearn --host 0.0.0.0` serves the page to other devices, e.g. a
 tablet next to your screen. Anyone on that network can then spend your AI

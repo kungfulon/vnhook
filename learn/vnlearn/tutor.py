@@ -36,6 +36,25 @@ WORD_SCHEMA = _obj({
 })
 
 
+CHUNK_SCHEMA = _obj({
+    "meaning": S,
+    "usage": S,
+    "real_life": S,
+    "variations": {"type": "array", "items": _obj({"japanese": S, "reading": S, "translation": S})},
+    "examples": {"type": "array", "items": _obj({"situation": S, "japanese": S, "reading": S, "translation": S})},
+    "mistakes": S,
+    "related": {"type": "array", "items": _obj({"japanese": S, "reading": S, "meaning": S})},
+})
+
+PRACTICE_SCHEMA = _obj({
+    "verdict": {"type": "string", "enum": ["natural", "understandable", "wrong"]},
+    "corrected": S,
+    "reading": S,
+    "translation": S,
+    "feedback": S,
+})
+
+
 def is_vietnamese(language: str) -> bool:
     return language.strip().lower() in ("vietnamese", "tiếng việt", "tieng viet", "vi")
 
@@ -150,6 +169,45 @@ Fields:
 - related: up to 4 related words worth knowing (synonyms, antonyms, set phrases)."""
 
 
+CHUNK_KINDS = {"collocation": "collocation (words that go together)", "phrase": "set phrase", "grammar": "grammar pattern"}
+
+
+def _chunk_block(kind: str, text: str, lines: list[dict]) -> str:
+    seen = "\n".join(f"{_speaker(l)} {l['text']}{_official(l)}" for l in lines)
+    return f"The learner is studying a {CHUNK_KINDS[kind]}: 「{text}」\n\nLines of the game it came up in:\n{seen}"
+
+
+def chunk_prompt(kind: str, text: str, lines: list[dict], language: str = "English") -> str:
+    return f"""{_chunk_block(kind, text, lines)}
+
+Teach it as one chunk, so that the learner can use it in real conversations, not only understand it here. Skip the plot of the game.
+
+Fields:
+- meaning: what the whole chunk means, in {language}.
+- usage: how it is built and used: which particles and forms it takes, what kinds of words fit in it, and why these words and not a literal translation from {language}.
+- real_life: whether people really say this today, to whom, and in speech or writing. Games exaggerate: if it is rough, old-fashioned, literary or typical of fiction, say so and give what to say instead.
+- variations: 3-4 useful variations: a part swapped for other common words, or another common form (past, negative, polite).
+- examples: 3 short sentences for everyday life outside the game (work, friends, shops, messages), natural at the learner's level, each with its situation in {language}, its reading in hiragana and a {language} translation.
+- mistakes: what learners get wrong with it, such as a wrong particle or verb; "" if nothing stands out.
+- related: up to 4 similar or opposite chunks worth knowing."""
+
+
+def practice_prompt(kind: str, text: str, lines: list[dict], sentence: str, language: str = "English") -> str:
+    return f"""{_chunk_block(kind, text, lines)}
+
+The learner wrote their own sentence with it:
+{sentence}
+
+Check it as a friendly teacher. Judge only the Japanese, and do not correct what is already fine.
+
+Fields:
+- verdict: "natural" if a native speaker could say it as it is, "understandable" if the meaning is clear but something is off, "wrong" if it has an error that confuses, or doesn't use the chunk.
+- corrected: the sentence with as few changes as needed; the same sentence if it is natural.
+- reading: the corrected sentence in hiragana.
+- translation: what the corrected sentence means, in {language}.
+- feedback: in {language}, 1-3 sentences: what is good, what was changed and why, and a more natural way to put it if there is one."""
+
+
 def ask_prompt(line: dict, context: list[dict], history: list[dict], question: str,
                hanviet: list[tuple[str, str]] | None = None) -> str:
     convo = "\n\n".join(f"{'Learner' if m['role'] == 'user' else 'Tutor'}: {m['content']}" for m in history)
@@ -225,6 +283,27 @@ class Tutor:
         prompt = word_prompt(word, self._narrated(line), self._context(line), s.explain_language, self._hanviet(line))
         return await self._cached(key, "word", lambda: backend.complete(system_prompt(s), prompt, WORD_SCHEMA),
                                   force)
+
+    def chunk_key(self, kind: str, key: str) -> str:
+        s = self.settings
+        return text_key("chunk", kind, key, s.learner_level, s.explain_language)
+
+    async def explain_chunk(self, kind: str, key: str, text: str, lines: list[dict], force: bool = False) -> dict:
+        """How to use a chunk (chunks.py) outside the game; `lines` are ones it came up in."""
+        backend = self.backend_factory()
+        prompt = chunk_prompt(kind, text, [self._narrated(l) for l in lines], self.settings.explain_language)
+        return await self._cached(self.chunk_key(kind, key), "chunk",
+                                  lambda: backend.complete(system_prompt(self.settings), prompt, CHUNK_SCHEMA), force)
+
+    async def check_sentence(self, kind: str, text: str, lines: list[dict], sentence: str) -> dict:
+        """Corrects a sentence the learner wrote with a chunk."""
+        backend = self.backend_factory()
+        prompt = practice_prompt(kind, text, [self._narrated(l) for l in lines], sentence, self.settings.explain_language)
+        async with self._slots:
+            res = await backend.complete(system_prompt(self.settings), prompt, PRACTICE_SCHEMA)
+        if not isinstance(res.value, dict):
+            raise LLMError("the model did not return the expected fields")
+        return {**res.value, "_info": res.info}
 
     async def ask(self, line: dict, question: str) -> dict:
         backend = self.backend_factory()

@@ -28,10 +28,16 @@ class FakeBackend:
         if schema is None:
             return LLMResult("Because **は** marks the topic.", "Fake · 0.1 s")
         props = schema["properties"]
-        if "translation" in props:
+        if "literal" in props:
             return LLMResult({"translation": "Good morning.", "literal": "early", "breakdown": [], "grammar": [],
                               "vocabulary": [{"word": "お早う", "reading": "おはよう", "meaning": "good morning", "note": ""}],
                               "nuance": ""}, "Fake · 0.1 s")
+        if "real_life" in props:
+            return LLMResult({"meaning": "to put up an umbrella", "usage": "", "real_life": "yes", "variations": [],
+                              "examples": [], "mistakes": "", "related": []}, "Fake")
+        if "verdict" in props:
+            return LLMResult({"verdict": "natural", "corrected": "傘をさします。", "reading": "", "translation": "",
+                              "feedback": "Good."}, "Fake")
         if "meaning_here" in props:
             return LLMResult({"meaning_here": "town", "explanation": "", "examples": [], "related": []}, "Fake")
         return LLMResult({"meaning": "cat"}, "Fake")
@@ -280,3 +286,45 @@ def test_words_count_what_the_game_shows(env, tmp_path):
     assert r["game"] == "custom:My game" and r["games"][0]["title"] == "My game"
     assert [w["lemma"] for w in r["words"]] == ["犬"]
     assert 'id="tab-words"' in client.get("/").text
+
+
+def test_phrases_page(env):
+    client, app, backend, settings = env
+    feed(client, app, {"type": "text", "seq": 1, "name": "", "text": "少女が傘をさして歩く。",
+                       "official": {"lang": "en", "text": "A girl walks with an umbrella."}})
+    feed(client, app, {"type": "text", "seq": 2, "name": "", "text": "傘をさしてしまった。"})
+    feed(client, app, {"type": "text", "seq": 3, "name": "", "text": "はい。"})
+    feed(client, app, {"type": "text", "seq": 4, "name": "", "text": "傘をさしてしまった。"})  # shown again: counts once
+    r = client.get("/api/chunks").json()
+    top = r["chunks"][0]
+    assert (top["text"], top["count"], top["known"]) == ("傘をさす", 2, False)
+    assert r["kind"] == "collocation" and r["game"] == settings.game_id() and r["totals"]["grammar"] == 1
+    grammar = client.get("/api/chunks", params={"kind": "grammar"}).json()["chunks"]
+    assert grammar[0]["text"].startswith("～てしまう") and grammar[0]["meaning"]
+    assert client.get("/api/chunks", params={"kind": "nope"}).status_code == 400
+    assert top["reading"] == "かさをさす"
+    if DB.exists():
+        assert "傘 umbrella" in top["meaning"]
+
+    ref = {"kind": "collocation", "key": top["key"]}
+    detail = client.get("/api/chunks/detail", params=ref).json()
+    assert [l["surface"] for l in detail["lines"]] == ["傘をさしてしまった", "傘をさして"] and detail["lesson"] is None
+    lesson = client.post("/api/chunks/explain", json=ref).json()
+    assert lesson["real_life"] == "yes" and lesson["_cached"] is False
+    prompt = backend.calls[-1][1]
+    assert "「傘をさす」" in prompt and "(official: A girl walks with an umbrella.)" in prompt
+    assert client.get("/api/chunks/detail", params=ref).json()["lesson"]["meaning"] == "to put up an umbrella"
+    calls = len(backend.calls)
+    assert client.post("/api/chunks/explain", json=ref).json()["_cached"] is True and len(backend.calls) == calls
+
+    r = client.post("/api/chunks/practice", json={**ref, "sentence": "雨の日は傘をさします。"}).json()
+    assert r["verdict"] == "natural" and "雨の日は傘をさします。" in backend.calls[-1][1]
+    assert client.post("/api/chunks/practice", json={**ref, "sentence": " "}).status_code == 400
+    assert client.post("/api/chunks/explain", json={"kind": "phrase", "key": "ない"}).status_code == 404
+
+    client.post("/api/chunks/known", json=ref)
+    assert client.get("/api/chunks").json()["chunks"][0]["known"] is True
+    hidden = client.get("/api/chunks", params={"hide_known": True}).json()
+    assert top["key"] not in [c["key"] for c in hidden["chunks"]]
+    client.post("/api/chunks/known", json={**ref, "known": False})
+    assert client.get("/api/chunks").json()["chunks"][0]["known"] is False

@@ -14,6 +14,7 @@
     <button class="tab active" data-tab="study">Study</button>
     <button class="tab" data-tab="dict" title="Look up a word (/)">Dictionary</button>
     <button class="tab" data-tab="words" title="How often each word comes up in the game">Words</button>
+    <button class="tab" data-tab="phrases" title="Collocations, set phrases and grammar patterns from the game">Phrases</button>
     <button class="tab" data-tab="deck">Deck <span id="deck-count" class="count"></span></button>
     <button class="tab" data-tab="settings">Settings</button>
   </nav>
@@ -122,6 +123,34 @@
       <p id="words-empty" class="placeholder" hidden></p>
       <div class="row"><button id="words-more" class="ghost" hidden>Show more</button></div>
     </article>
+  </section>
+
+  <!-- PHRASES ----------------------------------------------------------------->
+  <section id="tab-phrases" class="tab-page">
+    <div class="study">
+      <article class="card">
+        <div class="words-head">
+          <div id="ph-kinds" class="kinds" role="group" aria-label="Kind">
+            <button type="button" data-kind="collocation">Collocations <span class="count"></span></button>
+            <button type="button" data-kind="phrase">Set phrases <span class="count"></span></button>
+            <button type="button" data-kind="grammar">Grammar patterns <span class="count"></span></button>
+          </div>
+          <span class="spacer"></span>
+          <select id="ph-game" aria-label="Game"></select>
+          <label class="toggle"><input type="checkbox" id="ph-hide-known"> Hide known</label>
+        </div>
+        <p id="ph-hint" class="muted small"></p>
+        <ol id="ph-list" class="ph-list"></ol>
+        <p id="ph-empty" class="placeholder" hidden></p>
+        <div class="row"><button id="ph-more" class="ghost" hidden>Show more</button></div>
+      </article>
+      <aside class="col-side">
+        <article class="card ph-detail">
+          <div id="ph-none" class="placeholder">Choose a phrase to see it in the game and learn to use it.</div>
+          <div id="ph-body" hidden></div>
+        </article>
+      </aside>
+    </div>
   </section>
 
   <!-- DECK ------------------------------------------------------------------->

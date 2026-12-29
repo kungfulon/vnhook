@@ -135,6 +135,10 @@ class Dictionary:
     def has(self, form: str) -> bool:
         return self._con.execute("SELECT 1 FROM form WHERE form=? LIMIT 1", (form,)).fetchone() is not None
 
+    def expression(self, form: str) -> Entry | None:
+        """The entry that lists `form` as an expression (気がする), common ones first."""
+        return next((e for e in self.lookup(form) if any("exp" in s.pos for s in e.senses)), None)
+
     def lookup(self, form: str, reading: str | None = None, limit: int = 4) -> list[Entry]:
         """Entries containing `form` as a kanji or kana spelling. Entries that
         also have `reading` (hiragana) come first, then common ones."""

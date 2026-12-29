@@ -1,5 +1,5 @@
 """SQLite persistence: the reading history, AI explanations, chats, the
-vocabulary deck, the known-word list and the word counts."""
+vocabulary deck, the known-word list and the word and chunk counts."""
 from __future__ import annotations
 
 import csv
@@ -29,6 +29,11 @@ CREATE TABLE IF NOT EXISTS known(lemma TEXT PRIMARY KEY, created REAL);
 CREATE TABLE IF NOT EXISTS line_word(
     line_id INTEGER NOT NULL, lemma TEXT NOT NULL, reading TEXT NOT NULL, pos TEXT NOT NULL, kana INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS line_word_line ON line_word(line_id);
+CREATE TABLE IF NOT EXISTS line_chunk(
+    line_id INTEGER NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL, text TEXT NOT NULL, surface TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS line_chunk_line ON line_chunk(line_id);
+CREATE INDEX IF NOT EXISTS line_chunk_key ON line_chunk(kind, key);
+CREATE TABLE IF NOT EXISTS known_chunk(kind TEXT, key TEXT, created REAL, PRIMARY KEY(kind, key));
 """
 
 # Columns added since the first release, for databases created before them.
@@ -45,6 +50,11 @@ MIGRATIONS = {
 SCRIPT_WORDS = """
 WITH script AS (SELECT MIN(id) AS id FROM line WHERE :game IS NULL OR game = :game GROUP BY game, kind, text),
 occ AS (SELECT w.* FROM line_word w JOIN script s ON s.id = w.line_id)
+"""
+# The same for the chunks (chunks.py) of one kind.
+SCRIPT_CHUNKS = """
+WITH script AS (SELECT MIN(id) AS id FROM line WHERE :game IS NULL OR game = :game GROUP BY game, kind, text),
+occ AS (SELECT c.* FROM line_chunk c JOIN script s ON s.id = c.line_id WHERE c.kind = :kind)
 """
 
 
@@ -188,14 +198,18 @@ class Store:
         those whose text changed."""
         return self._all("SELECT id, text FROM line WHERE words_v<>? ORDER BY id LIMIT ?", (version, limit))
 
-    def save_words(self, counted: dict[int, list[tuple]], version: int) -> None:
+    def save_words(self, counted: dict[int, list[tuple]], version: int, chunks: dict[int, list] | None = None) -> None:
         """Replaces the counted words of each line id: (lemma, reading, part of
-        speech, written in kana), as nlp.counted_words gives them."""
+        speech, written in kana), as nlp.counted_words gives them; and its
+        chunks, as chunks.find_chunks does."""
         with self._lock:
             for line_id, words in counted.items():
                 self._con.execute("DELETE FROM line_word WHERE line_id=?", (line_id,))
                 self._con.executemany("INSERT INTO line_word VALUES(?,?,?,?,?)",
                                       [(line_id, lemma, reading, pos, int(kana)) for lemma, reading, pos, kana in words])
+                self._con.execute("DELETE FROM line_chunk WHERE line_id=?", (line_id,))
+                self._con.executemany("INSERT INTO line_chunk VALUES(?,?,?,?,?)",
+                                      [(line_id, c.kind, c.key, c.text, c.surface) for c in (chunks or {}).get(line_id, [])])
                 self._con.execute("UPDATE line SET words_v=? WHERE id=?", (version, line_id))
             self._con.commit()
 
@@ -234,3 +248,37 @@ class Store:
             WHERE NOT (:hide AND lemma IN (SELECT lemma FROM known))
             ORDER BY rank LIMIT :limit OFFSET :offset""",
             {"game": game, "hide": hide_known, "limit": limit, "offset": offset})
+
+    # --- chunks: collocations, set phrases, grammar patterns (chunks.py) ---------
+    def chunk_totals(self, game: str | None = None) -> dict[str, int]:
+        """How many different chunks of each kind a game's lines have (None: every game)."""
+        rows = self._all("SELECT c.kind, COUNT(DISTINCT c.key) AS n FROM line_chunk c JOIN line l ON l.id = c.line_id "
+                         "WHERE :game IS NULL OR l.game = :game GROUP BY c.kind", {"game": game})
+        return {r["kind"]: r["n"] for r in rows}
+
+    def chunk_frequency(self, kind: str, game: str | None = None, hide_known: bool = False, limit: int = 100,
+                        offset: int = 0) -> tuple[int, list[dict]]:
+        """How many chunks of a kind there are, and a page of them: key, text (as
+        first written), count (lines it is in) and known, most frequent first,
+        then by first appearance."""
+        rows = self._all(SCRIPT_CHUNKS + """,
+            freq AS (SELECT key, text, COUNT(*) AS count, MIN(line_id) AS first_line FROM occ GROUP BY key),
+            marked AS (SELECT *, key IN (SELECT key FROM known_chunk WHERE kind = :kind) AS known FROM freq)
+            SELECT *, COUNT(*) OVER () AS total FROM marked WHERE NOT (:hide AND known)
+            ORDER BY count DESC, first_line, key LIMIT :limit OFFSET :offset""",
+            {"kind": kind, "game": game, "hide": hide_known, "limit": limit, "offset": offset})
+        return (rows[0]["total"] if rows else 0), rows
+
+    def chunk_lines(self, kind: str, key: str, game: str | None = None, limit: int = 5) -> list[dict]:
+        """The latest lines a chunk is in, each text once, with the chunk's `chunk_text` and
+        `surface` (the part of the line it is)."""
+        return self._all("SELECT l.*, c.text AS chunk_text, c.surface, MAX(l.id) FROM line_chunk c "
+                         "JOIN line l ON l.id = c.line_id WHERE c.kind = :kind AND c.key = :key "
+                         "AND (:game IS NULL OR l.game = :game) GROUP BY l.text ORDER BY l.id DESC LIMIT :limit",
+                         {"kind": kind, "key": key, "game": game, "limit": limit})
+
+    def set_chunk_known(self, kind: str, key: str, known: bool) -> None:
+        if known:
+            self._exec("INSERT OR IGNORE INTO known_chunk VALUES(?,?,?)", (kind, key, time.time()))
+        else:
+            self._exec("DELETE FROM known_chunk WHERE kind=? AND key=?", (kind, key))

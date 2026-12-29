@@ -96,9 +96,9 @@ def furigana(surface: str, reading: str) -> list[list]:
     return [[r, g if has_kanji(r) else None] for r, g in zip(runs, m.groups())]
 
 
-# Bump when the analysis changes which words a line has: the word counter then
-# counts every stored line again (see Store.lines_to_count).
-COUNT_VERSION = 1
+# Bump when the analysis changes which words or chunks (chunks.py) a line has:
+# every stored line is then counted again (see Store.lines_to_count).
+COUNT_VERSION = 2
 
 
 def counted_words(words: list[dict]) -> list[tuple[str, str, str, bool]]:
@@ -139,6 +139,7 @@ class Token:
     reading: str        # hiragana, of the surface form
     ctype: str
     cform: str
+    base: str           # dictionary form, spelled as the surface is (する, where the lemma is 為る)
 
     @classmethod
     def from_mecab(cls, w) -> "Token":
@@ -153,12 +154,13 @@ class Token:
         return cls(
             surface=w.surface,
             pos1=get("pos1"),
-            pos2=get("pos2"),
+            pos2="-".join(p for p in (get("pos2"), get("pos3")) if p),
             lemma=lemma,
             lemma_reading=kata_to_hira(get("lForm")),
             reading=kata_to_hira(get("kana")),
             ctype=get("cType"),
             cform=get("cForm"),
+            base=get("orthBase") or w.surface,
         )
 
 
@@ -173,6 +175,8 @@ class Word:
     pos: str
     pos_ja: str
     content: bool
+    base: str = ""
+    pos2: str = ""
     conj: list[str] = field(default_factory=list)
     parts: list[str] = field(default_factory=list)
     furigana: list[list] = field(default_factory=list)
@@ -229,6 +233,8 @@ class Analyzer:
                 pos=POS_EN.get(head.pos1, head.pos1),
                 pos_ja=head.pos1,
                 content=head.pos1 in CONTENT_POS,
+                base=surface if n > 1 else head.base,
+                pos2="普通名詞" if n > 1 else head.pos2,
                 parts=[g.surface for g in group],
             )
             if n == 1 and head.pos1 in INFLECTING:
