@@ -322,6 +322,17 @@ def test_phrases_page(env):
     assert client.post("/api/chunks/practice", json={**ref, "sentence": " "}).status_code == 400
     assert client.post("/api/chunks/explain", json={"kind": "phrase", "key": "ない"}).status_code == 404
 
+    q = {**ref, "question": "Can I say it to my boss?"}
+    assert client.post("/api/chunks/ask", json=q).json()["answer"].startswith("Because")
+    prompt = backend.calls[-1][1]
+    assert "to put up an umbrella" in prompt and "Conversation so far" not in prompt  # knows the lesson
+    client.post("/api/chunks/ask", json={**ref, "question": "And to a friend?"})
+    assert "Learner: Can I say it to my boss?" in backend.calls[-1][1]
+    assert [m["role"] for m in client.get("/api/chunks/detail", params=ref).json()["chat"]] == ["user", "assistant"] * 2
+    assert client.post("/api/chunks/ask", json={**ref, "question": " "}).status_code == 400
+    client.delete("/api/chunks/chat", params=ref)
+    assert client.get("/api/chunks/detail", params=ref).json()["chat"] == []
+
     client.post("/api/chunks/known", json=ref)
     assert client.get("/api/chunks").json()["chunks"][0]["known"] is True
     hidden = client.get("/api/chunks", params={"hide_known": True}).json()

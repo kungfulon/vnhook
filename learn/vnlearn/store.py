@@ -33,6 +33,9 @@ CREATE TABLE IF NOT EXISTS line_chunk(
     line_id INTEGER NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL, text TEXT NOT NULL, surface TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS line_chunk_line ON line_chunk(line_id);
 CREATE INDEX IF NOT EXISTS line_chunk_key ON line_chunk(kind, key);
+CREATE TABLE IF NOT EXISTS chunk_chat(
+    id INTEGER PRIMARY KEY, kind TEXT, key TEXT, role TEXT, content TEXT, backend TEXT, created REAL);
+CREATE INDEX IF NOT EXISTS chunk_chat_key ON chunk_chat(kind, key);
 CREATE TABLE IF NOT EXISTS known_chunk(kind TEXT, key TEXT, created REAL, PRIMARY KEY(kind, key));
 """
 
@@ -276,6 +279,17 @@ class Store:
                          "JOIN line l ON l.id = c.line_id WHERE c.kind = :kind AND c.key = :key "
                          "AND (:game IS NULL OR l.game = :game) GROUP BY l.text ORDER BY l.id DESC LIMIT :limit",
                          {"kind": kind, "key": key, "game": game, "limit": limit})
+
+    def chunk_chat(self, kind: str, key: str) -> list[dict]:
+        return self._all("SELECT role, content, backend, created FROM chunk_chat WHERE kind=? AND key=? ORDER BY id",
+                         (kind, key))
+
+    def add_chunk_chat(self, kind: str, key: str, role: str, content: str, backend: str = "") -> None:
+        self._exec("INSERT INTO chunk_chat(kind, key, role, content, backend, created) VALUES(?,?,?,?,?,?)",
+                   (kind, key, role, content, backend, time.time()))
+
+    def clear_chunk_chat(self, kind: str, key: str) -> None:
+        self._exec("DELETE FROM chunk_chat WHERE kind=? AND key=?", (kind, key))
 
     def set_chunk_known(self, kind: str, key: str, known: bool) -> None:
         if known:

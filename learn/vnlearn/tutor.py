@@ -6,6 +6,7 @@ lists all its properties as required and forbids extra ones.
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import Awaitable, Callable
 
 from .llm import Backend, LLMError, LLMResult
@@ -208,16 +209,32 @@ Fields:
 - feedback: in {language}, 1-3 sentences: what is good, what was changed and why, and a more natural way to put it if there is one."""
 
 
+def _conversation(history: list[dict], about: str) -> str:
+    if not history:
+        return ""
+    convo = "\n\n".join(f"{'Learner' if m['role'] == 'user' else 'Tutor'}: {m['content']}" for m in history)
+    return f"Conversation so far about {about}:\n{convo}\n\n"
+
+
+def ask_chunk_prompt(kind: str, text: str, lines: list[dict], lesson: dict | None, history: list[dict],
+                     question: str) -> str:
+    taught = f"The lesson you gave them:\n{json.dumps(lesson, ensure_ascii=False)}\n\n" if lesson else ""
+    return f"""{_chunk_block(kind, text, lines)}
+
+{taught}{_conversation(history, 'it')}Learner: {question}
+
+Answer the learner's question, with natural everyday examples where they help. Use short paragraphs or lists; plain text or simple Markdown."""
+
+
 def ask_prompt(line: dict, context: list[dict], history: list[dict], question: str,
                hanviet: list[tuple[str, str]] | None = None) -> str:
-    convo = "\n\n".join(f"{'Learner' if m['role'] == 'user' else 'Tutor'}: {m['content']}" for m in history)
     return f"""Previous lines, oldest first:
 {_context_block(context)}
 
 Current line:
 {_speaker(line)} {line['text']}{_official(line)}{_hanviet_block(hanviet or [])}
 
-{('Conversation so far about this line:' + chr(10) + convo + chr(10) + chr(10)) if convo else ''}Learner: {question}
+{_conversation(history, 'this line')}Learner: {question}
 
 Answer the learner's question about the current line. Use short paragraphs or lists; plain text or simple Markdown."""
 
@@ -304,6 +321,19 @@ class Tutor:
         if not isinstance(res.value, dict):
             raise LLMError("the model did not return the expected fields")
         return {**res.value, "_info": res.info}
+
+    async def ask_chunk(self, kind: str, key: str, text: str, lines: list[dict], question: str) -> dict:
+        """Answers a question about a chunk, knowing its lesson and the conversation so far."""
+        backend = self.backend_factory()
+        lesson = self.store.explanation(self.chunk_key(kind, key))
+        prompt = ask_chunk_prompt(kind, text, [self._narrated(l) for l in lines], lesson and lesson["result"],
+                                  self.store.chunk_chat(kind, key), question)
+        async with self._slots:
+            res = await backend.complete(system_prompt(self.settings), prompt, None)
+        answer = str(res.value)
+        self.store.add_chunk_chat(kind, key, "user", question)
+        self.store.add_chunk_chat(kind, key, "assistant", answer, res.info)
+        return {"answer": answer, "_info": res.info}
 
     async def ask(self, line: dict, question: str) -> dict:
         backend = self.backend_factory()

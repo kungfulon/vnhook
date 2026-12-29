@@ -203,12 +203,13 @@ table.words .notes { white-space: nowrap; }
 table.words .ex { display: block; max-width: 56ch; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12.5px; }
 table.words td.acts { text-align: right; white-space: nowrap; }
 
-/* phrases */
+/* phrases: the lesson gets more room than the list */
+@media (min-width: 921px) { .study.phrases { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); } }
 .kinds { display: flex; flex-wrap: wrap; gap: 6px; }
 .kinds button { background: none; border: 1px solid var(--line); border-radius: 99px; padding: 4px 12px; cursor: pointer; color: var(--muted); }
 .kinds button.on { background: var(--panel-2); color: var(--text); border-color: var(--accent); }
 .ph-list { list-style: none; margin: 10px 0 0; padding: 0; }
-.ph-list button { width: 100%; display: grid; grid-template-columns: minmax(0, 15em) minmax(0, 1fr) auto; gap: 12px; align-items: baseline; text-align: left;
+.ph-list button { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto; gap: 12px; align-items: baseline; text-align: left;
   background: none; border: 0; border-bottom: 1px dashed var(--line); padding: 8px; cursor: pointer; }
 .ph-list button:hover, .ph-list button.sel { background: var(--hover); }
 .ph-list .jp { font-family: var(--jp); font-size: 18px; }

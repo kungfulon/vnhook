@@ -204,11 +204,12 @@ async function explain(force = false) {
 }
 
 // --- chat ----------------------------------------------------------------------------------
-function renderChat() {
-  const msgs = S.chat.get(S.cur) || [];
-  $("#chat").innerHTML = msgs.map((m) =>
+const chatHTML = (msgs = []) => msgs.map((m) =>
     `<div class="msg ${m.role}">${m.role === "user" ? `<p>${esc(m.content)}</p>` : md(m.content)}` +
     (m.backend ? `<span class="info">${esc(m.backend)}</span>` : "") + `</div>`).join("");
+
+function renderChat() {
+  $("#chat").innerHTML = chatHTML(S.chat.get(S.cur));
 }
 
 async function ask(question) {
@@ -452,7 +453,7 @@ function wordsChanged() {
 // --- phrases page ---------------------------------------------------------------------
 // Collocations, set phrases and grammar patterns found in the lines the game has
 // shown; the tutor teaches one for use outside the game and checks a sentence with it.
-const P = { rows: [], kind: "collocation", game: null, seq: 0, timer: null, sel: null, lines: [], lesson: null };
+const P = { rows: [], kind: "collocation", game: null, seq: 0, timer: null, sel: null, lines: [], lesson: null, chat: new Map() };  // chat: phraseId -> messages
 const PHRASES_PAGE = 100;
 const PHRASE_HINTS = {
   collocation: "Words that go together: learn them as one piece. The more often one comes up, the surer it is.",
@@ -522,6 +523,15 @@ async function selectPhrase(c) {
       <button class="ghost" data-act="known">${c.known ? "✓ Known" : "Mark known"}</button>
     </div>
     <div id="ph-lesson"></div>
+    <div class="section-title">Ask about it</div>
+    <div id="ph-chat" class="chat"></div>
+    <form id="ph-ask" class="ask-form">
+      <textarea rows="2" aria-label="Your question" placeholder="e.g. Can I say this to my boss? How is it different from …?  (Ctrl+Enter to send)"></textarea>
+      <div class="ask-row">
+        <button type="submit" class="primary">Ask</button>
+        <button type="button" class="link small" data-act="clear-chat">Clear</button>
+      </div>
+    </form>
     <div class="section-title">In the game</div>
     <div id="ph-lines"><span class="spinner"></span></div>
     <div class="section-title">Your turn</div>
@@ -531,9 +541,15 @@ async function selectPhrase(c) {
     </form>
     <div id="ph-result"></div>`;
   $("#ph-practice").onsubmit = (e) => { e.preventDefault(); checkSentence(c); };
-  $("#ph-practice textarea").onkeydown = (e) => {
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) $("#ph-practice").requestSubmit();
+  $("#ph-ask").onsubmit = (e) => {
+    e.preventDefault();
+    const box = $("#ph-ask textarea"), q = box.value.trim();
+    if (q && !$("#ph-ask button").disabled) { box.value = ""; askPhrase(c, q); }
   };
+  for (const form of [$("#ph-practice"), $("#ph-ask")]) {
+    $("textarea", form).onkeydown = (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) form.requestSubmit(); };
+  }
+  renderPhraseChat();
   try {
     const q = new URLSearchParams({ kind: c.kind, key: c.key });
     if ($("#ph-game").value) q.set("game", $("#ph-game").value);
@@ -546,6 +562,7 @@ async function selectPhrase(c) {
       `<button class="link small" data-line="${l.id}">Open</button>` +
       (l.official ? `<span class="en">${esc(l.official)}</span>` : "") + `</p>`).join("");
     if (d.lesson && !P.lesson) showLesson(d.lesson);
+    if (!P.chat.has(phraseId(c))) { P.chat.set(phraseId(c), d.chat); renderPhraseChat(); }
   } catch (err) {
     if (P.sel === c) $("#ph-lines").innerHTML = `<p class="error">${esc(err.message)}</p>`;
   }
@@ -582,6 +599,33 @@ async function explainPhrase(c, force = false) {
     if (P.sel === c) { box.innerHTML = `<p class="error">${esc(err.message)}</p>`; button.hidden = false; }
   }
   button.disabled = false;
+}
+
+function renderPhraseChat() {
+  const msgs = P.chat.get(phraseId(P.sel)) || [];
+  $("#ph-chat").innerHTML = chatHTML(msgs);
+  $("#ph-ask button").disabled = msgs.some((m) => m.pending);
+  $("#ph-ask [data-act=clear-chat]").hidden = !msgs.length || msgs.some((m) => m.pending);
+}
+
+async function askPhrase(c, question) {
+  const id = phraseId(c), msgs = P.chat.get(id) || [];
+  msgs.push({ role: "user", content: question }, { role: "assistant", content: "…", pending: true });
+  P.chat.set(id, msgs);
+  renderPhraseChat();
+  let failed = false;
+  try {
+    const r = await api("POST", "/api/chunks/ask", { kind: c.kind, key: c.key, question });
+    msgs.splice(-1, 1, { role: "assistant", content: r.answer, backend: r._info });
+  } catch (err) {
+    msgs.splice(-2, 2);
+    failed = true;
+    toast(err.message, true);
+  }
+  if (phraseId(P.sel) !== id) return;
+  renderPhraseChat();
+  const box = $("#ph-ask textarea");
+  if (failed && !box.value) box.value = question;  // to try again
 }
 
 async function checkSentence(c) {
@@ -632,6 +676,13 @@ async function onPhraseClick(e) {
   else if (b.dataset.ex) addPhraseCard(c, b, { sentence: P.lesson.examples[+b.dataset.ex].japanese, translation: P.lesson.examples[+b.dataset.ex].translation });
   else if (act === "explain") explainPhrase(c);
   else if (act === "again") explainPhrase(c, true);
+  else if (act === "clear-chat") {
+    try {
+      await api("DELETE", `/api/chunks/chat?${new URLSearchParams({ kind: c.kind, key: c.key })}`);
+      P.chat.set(phraseId(c), []);
+      renderPhraseChat();
+    } catch (err) { toast(err.message, true); }
+  }
   else if (act === "mine") addPhraseCard(c, b, P.mine);
   else if (act === "deck") addPhraseCard(c, b, { sentence: first?.text || "", translation: first?.official || "", line_id: first?.id ?? null });
   else if (act === "known") {

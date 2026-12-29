@@ -369,11 +369,12 @@ def create_app(settings: config.Settings | None = None, store: Store | None = No
 
     @app.get("/api/chunks/detail")
     async def chunk_detail(kind: str, key: str, game: str | None = None):
-        """The lines a chunk is in, and the tutor's lesson if it was asked for before."""
+        """The lines a chunk is in, and the tutor's lesson and chat if there were any before."""
         lines = [{"id": l["id"], "name": l["name"], "text": strip_game_ruby(l["text"])[0], "surface": l["surface"],
                   "official": l["official"]} for l in chunk_lines(kind, key, game)]
         cached = store.explanation(tutor.chunk_key(kind, key))
-        return {"lines": lines, "lesson": {**cached["result"], "_info": cached["backend"], "_cached": True} if cached else None}
+        return {"lines": lines, "lesson": {**cached["result"], "_info": cached["backend"], "_cached": True} if cached else None,
+                "chat": store.chunk_chat(kind, key)}
 
     @app.post("/api/chunks/explain")
     async def explain_chunk(body: dict = Body(...)):
@@ -395,6 +396,23 @@ def create_app(settings: config.Settings | None = None, store: Store | None = No
             return await tutor.check_sentence(kind, lines[0]["chunk_text"], lines[:1], sentence)
         except LLMError as e:
             raise HTTPException(502, str(e))
+
+    @app.post("/api/chunks/ask")
+    async def ask_chunk(body: dict = Body(...)):
+        kind, key = str(body.get("kind", "")), str(body.get("key", ""))
+        question = str(body.get("question", "")).strip()
+        if not question:
+            raise HTTPException(400, "empty question")
+        lines = chunk_lines(kind, key)
+        try:
+            return await tutor.ask_chunk(kind, key, lines[0]["chunk_text"], lines[:3], question)
+        except LLMError as e:
+            raise HTTPException(502, str(e))
+
+    @app.delete("/api/chunks/chat")
+    async def clear_chunk_chat(kind: str, key: str):
+        store.clear_chunk_chat(kind, key)
+        return {"ok": True}
 
     @app.post("/api/chunks/known")
     async def set_chunk_known(body: dict = Body(...)):

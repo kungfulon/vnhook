@@ -128,9 +128,10 @@ work as on the Words page.
 
 Click one to see its lines from the game, with **+ Deck** and **Mark known**.
 **How do I use it?** asks the tutor what fits in it, whether people really say
-it and to whom, for variations, everyday examples and common mistakes. Under
+it and to whom, for variations, everyday examples and common mistakes. **Ask
+about it** is a chat for follow-up questions, kept with the phrase. Under
 **Your turn**, write a sentence of your own and the tutor corrects it. Only these
-two use the AI backend.
+three use the AI backend.
 
 `python -m vnlearn --host 0.0.0.0` serves the page to other devices, e.g. a
 tablet next to your screen. Anyone on that network can then spend your AI
