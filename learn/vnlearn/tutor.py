@@ -37,13 +37,16 @@ WORD_SCHEMA = _obj({
 })
 
 
+# Lists of points, not text: some models write a text field as one long paragraph.
+POINTS = {"type": "array", "items": S}
+
 CHUNK_SCHEMA = _obj({
     "meaning": S,
-    "usage": S,
-    "real_life": S,
+    "usage": POINTS,
+    "real_life": POINTS,
     "variations": {"type": "array", "items": _obj({"japanese": S, "reading": S, "translation": S})},
     "examples": {"type": "array", "items": _obj({"situation": S, "japanese": S, "reading": S, "translation": S})},
-    "mistakes": S,
+    "mistakes": POINTS,
     "related": {"type": "array", "items": _obj({"japanese": S, "reading": S, "meaning": S})},
 })
 
@@ -90,6 +93,20 @@ How to teach:
 - Text written as base《reading》 is furigana from the game itself. When that reading differs from the usual one, point out what the author is doing.
 - Some games ship an official English translation, given after a line as (official: ...). It tells you what the line means in the story; it is a localization, so it may rephrase, add or drop things. Keep your own translation faithful to the Japanese, and say in the nuance where the official one departs from it and why.
 - Be compact: the learner reads this between lines of the game.{VIETNAMESE_GUIDE if is_vietnamese(language) else ""}"""
+
+
+def teacher_prompt(settings) -> str:
+    """The system prompt for teaching a phrase for its own sake. It knows nothing of
+    the game: explaining the game's lines is what system_prompt is for."""
+    language = settings.explain_language
+    return f"""You are a patient, precise Japanese teacher. The learner's own language is {language}; they are at about \
+{settings.learner_level}. Write every explanation in {language}.
+
+How to teach:
+- Teach the phrase you are asked about as a textbook or a good class would: what it means, how to build it, when to use it.
+- Stay on that phrase. Do not go off into the grammar of the example sentences or into other phrases.
+- Use words and grammar at the learner's level around it. Give readings in hiragana in parentheses, only for words they may not be able to read.
+- Be compact: say each thing once.{VIETNAMESE_GUIDE if is_vietnamese(language) else ""}"""
 
 
 def hanviet_words(analyzer, text: str) -> list[tuple[str, str]]:
@@ -178,25 +195,27 @@ def _chunk_block(kind: str, text: str, lines: list[dict]) -> str:
     return f"The learner is studying a {CHUNK_KINDS[kind]}: 「{text}」\n\nLines of the game it came up in:\n{seen}"
 
 
-def chunk_prompt(kind: str, text: str, lines: list[dict], language: str = "English") -> str:
-    return f"""{_chunk_block(kind, text, lines)}
+def chunk_prompt(kind: str, text: str, language: str = "English") -> str:
+    return f"""Teach this {CHUNK_KINDS[kind]}: 「{text}」
 
-Teach it as one chunk, so that the learner can use it in real conversations, not only understand it here. Skip the plot of the game.
+Teach it as one chunk, so that the learner can use it in real conversations.
+
+usage, real_life and mistakes are lists of points. Each point makes one point in one or two short sentences, in {language}, with the key Japanese in **bold**, and no bullet or number of its own.
 
 Fields:
-- meaning: what the whole chunk means, in {language}.
-- usage: how it is built and used: which particles and forms it takes, what kinds of words fit in it, and why these words and not a literal translation from {language}.
-- real_life: whether people really say this today, to whom, and in speech or writing. Games exaggerate: if it is rough, old-fashioned, literary or typical of fiction, say so and give what to say instead.
+- meaning: what the whole chunk means, in {language}, in a few words.
+- usage: 2-5 points. First its pattern as a formula, such as **[noun] + を + 守る**; then how it is built and used: which particles and forms it takes, what kinds of words fit in it, and why these words and not a literal translation from {language}.
+- real_life: 2-4 points: whether people really say this today, to whom, and in speech or writing. If it is rough, old-fashioned, literary or typical of fiction, say so and give what to say instead.
 - variations: 3-4 useful variations: a part swapped for other common words, or another common form (past, negative, polite).
-- examples: 3 short sentences for everyday life outside the game (work, friends, shops, messages), natural at the learner's level, each with its situation in {language}, its reading in hiragana and a {language} translation.
-- mistakes: what learners get wrong with it, such as a wrong particle or verb; "" if nothing stands out.
+- examples: 3 short sentences for everyday life (work, friends, shops, messages), natural at the learner's level, each with its situation in {language}, its reading in hiragana and a {language} translation.
+- mistakes: up to 3 points: what learners get wrong with it, such as a wrong particle or verb, with the wrong and the right form; empty if nothing stands out.
 - related: up to 4 similar or opposite chunks worth knowing."""
 
 
-def practice_prompt(kind: str, text: str, lines: list[dict], sentence: str, language: str = "English") -> str:
-    return f"""{_chunk_block(kind, text, lines)}
+def practice_prompt(kind: str, text: str, sentence: str, language: str = "English") -> str:
+    return f"""The learner is studying a {CHUNK_KINDS[kind]}: 「{text}」
 
-The learner wrote their own sentence with it:
+They wrote their own sentence with it:
 {sentence}
 
 Check it as a friendly teacher. Judge only the Japanese, and do not correct what is already fine.
@@ -305,19 +324,19 @@ class Tutor:
         s = self.settings
         return text_key("chunk", kind, key, s.learner_level, s.explain_language)
 
-    async def explain_chunk(self, kind: str, key: str, text: str, lines: list[dict], force: bool = False) -> dict:
-        """How to use a chunk (chunks.py) outside the game; `lines` are ones it came up in."""
+    async def explain_chunk(self, kind: str, key: str, text: str, force: bool = False) -> dict:
+        """How to use a chunk (chunks.py), whatever the game does with it."""
         backend = self.backend_factory()
-        prompt = chunk_prompt(kind, text, [self._narrated(l) for l in lines], self.settings.explain_language)
+        prompt = chunk_prompt(kind, text, self.settings.explain_language)
         return await self._cached(self.chunk_key(kind, key), "chunk",
-                                  lambda: backend.complete(system_prompt(self.settings), prompt, CHUNK_SCHEMA), force)
+                                  lambda: backend.complete(teacher_prompt(self.settings), prompt, CHUNK_SCHEMA), force)
 
-    async def check_sentence(self, kind: str, text: str, lines: list[dict], sentence: str) -> dict:
+    async def check_sentence(self, kind: str, text: str, sentence: str) -> dict:
         """Corrects a sentence the learner wrote with a chunk."""
         backend = self.backend_factory()
-        prompt = practice_prompt(kind, text, [self._narrated(l) for l in lines], sentence, self.settings.explain_language)
+        prompt = practice_prompt(kind, text, sentence, self.settings.explain_language)
         async with self._slots:
-            res = await backend.complete(system_prompt(self.settings), prompt, PRACTICE_SCHEMA)
+            res = await backend.complete(teacher_prompt(self.settings), prompt, PRACTICE_SCHEMA)
         if not isinstance(res.value, dict):
             raise LLMError("the model did not return the expected fields")
         return {**res.value, "_info": res.info}

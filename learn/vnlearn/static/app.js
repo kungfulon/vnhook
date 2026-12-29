@@ -51,7 +51,8 @@ function toast(msg, err = false) {
 }
 
 // --- tiny Markdown for tutor answers (input is escaped first) ---------------------
-const inline = (s) => s.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>");
+const inline = (s) => s.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>")
+  .replace(/([\u3005\u3400-\u9fff]+)《([^》]+)》/g, "<ruby>$1<rt>$2</rt></ruby>");  // 忘《わす》れる, as in the game's text
 function md(text) {
   let html = "", list = null;
   for (const raw of esc(text).split("\n")) {
@@ -572,17 +573,31 @@ const exampleHTML = (x) => `<p class="ph-ex">${x.situation ? `<span class="muted
   `<span class="jp">${esc(x.japanese)}</span> <span class="muted small">${esc(x.reading)}</span>` +
   `<span class="en">${esc(x.translation ?? x.meaning)}</span></p>`;
 
+// A lesson's points as a list. Lessons cached before they were lists are text:
+// one long paragraph is split into its sentences.
+const SENTENCE_END = /(?<=[.!?。！？]["”’」』)）]*)(?<!\b(?:e\.g|i\.e|vs|etc|v\.d|VD)\.)\s+(?=["“‘「『(（*～〜]*[\p{Lu}\p{Lo}])/u;
+function pointsHTML(x) {
+  if (typeof x === "string") {
+    if (x.trim().includes("\n")) return md(x);
+    x = x.split(SENTENCE_END);
+  }
+  x = (x || []).map((p) => p.trim().replace(/^(?:[-•]|\d+[.)])\s+/, "")).filter(Boolean);
+  if (x.length < 2) return x.map(md).join("");
+  return `<ul class="points">${x.map((p) => `<li>${inline(esc(p))}</li>`).join("")}</ul>`;
+}
+
 function showLesson(r) {
   P.lesson = r;
   const part = (title, html) => (html ? `<div class="section-title">${title}</div>${html}` : "");
   const button = $("#ph-body [data-act=explain]");
   button.hidden = true;
-  $("#ph-lesson").innerHTML = `<p class="translation">${esc(r.meaning)}</p>${md(r.usage)}` +
-    part("In real life", r.real_life && `<div class="ph-real">${md(r.real_life)}</div>`) +
+  $("#ph-lesson").innerHTML = `<p class="translation">${esc(r.meaning)}</p>` +
+    part("How it works", pointsHTML(r.usage)) +
+    part("In real life", r.real_life?.length && `<div class="ph-real">${pointsHTML(r.real_life)}</div>`) +
     part("Variations", r.variations.map(exampleHTML).join("")) +
     part("Everyday examples", r.examples.map((x, i) =>
       exampleHTML(x).replace("</p>", ` <button class="add" data-ex="${i}">+ Deck</button></p>`)).join("")) +
-    part("Watch out", r.mistakes && md(r.mistakes)) +
+    part("Watch out", pointsHTML(r.mistakes)) +
     part("Related", r.related.map(exampleHTML).join("")) +
     `<div class="card-foot"><span class="muted small">${esc((r._cached ? "cached · " : "") + (r._info || ""))}</span>` +
     `<button class="link small" data-act="again">Regenerate</button></div>`;

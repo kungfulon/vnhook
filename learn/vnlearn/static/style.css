@@ -224,6 +224,8 @@ table.words td.acts { text-align: right; white-space: nowrap; }
 .ph-line .en, .ph-ex .en { display: block; color: var(--muted); font-size: 13px; }
 .ph-ex { margin: 0 0 8px; }
 .ph-real { border-left: 3px solid var(--green); background: var(--panel-2); border-radius: 0 9px 9px 0; padding: 9px 12px; }
+.points { margin: 0; padding-left: 20px; line-height: 1.65; }
+.points li + li { margin-top: 7px; }
 .ph-practice textarea { width: 100%; resize: vertical; background: var(--panel-2); border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; font-family: var(--jp), var(--ui); }
 .verdict { font-weight: 700; }
 .verdict.natural { color: var(--green); } .verdict.understandable { color: var(--accent); } .verdict.wrong { color: var(--red); }

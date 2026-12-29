@@ -33,8 +33,8 @@ class FakeBackend:
                               "vocabulary": [{"word": "お早う", "reading": "おはよう", "meaning": "good morning", "note": ""}],
                               "nuance": ""}, "Fake · 0.1 s")
         if "real_life" in props:
-            return LLMResult({"meaning": "to put up an umbrella", "usage": "", "real_life": "yes", "variations": [],
-                              "examples": [], "mistakes": "", "related": []}, "Fake")
+            return LLMResult({"meaning": "to put up an umbrella", "usage": [], "real_life": ["yes"], "variations": [],
+                              "examples": [], "mistakes": [], "related": []}, "Fake")
         if "verdict" in props:
             return LLMResult({"verdict": "natural", "corrected": "傘をさします。", "reading": "", "translation": "",
                               "feedback": "Good."}, "Fake")
@@ -310,9 +310,10 @@ def test_phrases_page(env):
     detail = client.get("/api/chunks/detail", params=ref).json()
     assert [l["surface"] for l in detail["lines"]] == ["傘をさしてしまった", "傘をさして"] and detail["lesson"] is None
     lesson = client.post("/api/chunks/explain", json=ref).json()
-    assert lesson["real_life"] == "yes" and lesson["_cached"] is False
-    prompt = backend.calls[-1][1]
-    assert "「傘をさす」" in prompt and "(official: A girl walks with an umbrella.)" in prompt
+    assert lesson["real_life"] == ["yes"] and lesson["_cached"] is False
+    system, prompt, _ = backend.calls[-1]
+    assert "「傘をさす」" in prompt
+    assert "少女" not in prompt and settings.game()[0] not in system  # the phrase, not the game's lines
     assert client.get("/api/chunks/detail", params=ref).json()["lesson"]["meaning"] == "to put up an umbrella"
     calls = len(backend.calls)
     assert client.post("/api/chunks/explain", json=ref).json()["_cached"] is True and len(backend.calls) == calls
@@ -326,6 +327,7 @@ def test_phrases_page(env):
     assert client.post("/api/chunks/ask", json=q).json()["answer"].startswith("Because")
     prompt = backend.calls[-1][1]
     assert "to put up an umbrella" in prompt and "Conversation so far" not in prompt  # knows the lesson
+    assert "(official: A girl walks with an umbrella.)" in prompt  # and the lines, to be asked about
     client.post("/api/chunks/ask", json={**ref, "question": "And to a friend?"})
     assert "Learner: Can I say it to my boss?" in backend.calls[-1][1]
     assert [m["role"] for m in client.get("/api/chunks/detail", params=ref).json()["chat"]] == ["user", "assistant"] * 2

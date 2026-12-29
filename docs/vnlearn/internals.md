@@ -53,7 +53,9 @@ vnhook.dll ──TCP──▶ feed.py ──▶ store.py (SQLite) ──▶ serv
   `store.py` keeps them in `line_chunk`, counted together with the words
   (`line.words_v`), and `known_chunk` holds the ones marked known.
 * `tutor.py` holds the prompts. The system prompt carries your level, language
-  and game notes; each request includes the previous few lines for context. The
+  and game notes; each request includes the previous few lines for context. A
+  phrase's lesson and sentence check get neither (`teacher_prompt`): they teach
+  the phrase, not the game's lines. The
   schemas are strict JSON, so every backend can enforce them.
 * `llm/cli.py` runs Claude Code with `--json-schema`, `--restricted` (no
   command or code tools), no MCP servers and no saved session, and Codex with

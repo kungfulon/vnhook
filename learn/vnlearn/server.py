@@ -381,7 +381,7 @@ def create_app(settings: config.Settings | None = None, store: Store | None = No
         kind, key = str(body.get("kind", "")), str(body.get("key", ""))
         lines = chunk_lines(kind, key)
         try:
-            return await tutor.explain_chunk(kind, key, lines[0]["chunk_text"], lines[:3], force=bool(body.get("force")))
+            return await tutor.explain_chunk(kind, key, lines[0]["chunk_text"], force=bool(body.get("force")))
         except LLMError as e:
             raise HTTPException(502, str(e))
 
@@ -393,7 +393,7 @@ def create_app(settings: config.Settings | None = None, store: Store | None = No
             raise HTTPException(400, "write a sentence first")
         lines = chunk_lines(kind, key)
         try:
-            return await tutor.check_sentence(kind, lines[0]["chunk_text"], lines[:1], sentence)
+            return await tutor.check_sentence(kind, lines[0]["chunk_text"], sentence)
         except LLMError as e:
             raise HTTPException(502, str(e))
 
