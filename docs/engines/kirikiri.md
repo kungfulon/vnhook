@@ -49,13 +49,13 @@ kag_noname = noname
 kag_choice = choice:label choice3:label choice4:label
 ```
 
-## Yuzusoft's scene files (Senren＊Banka)
+## Scene files
 
-Found on the Steam version of Senren＊Banka (`SenrenBanka.exe`, KiriKiri Z
-behind Steam's DRM stub, published by NekoNyan). Yuzusoft's games build on
-KAG with KAGEX, but the story doesn't run from KAG scenario text: it is
-compiled into scene files (`*.ks.scn`, PSB data in `scn.xp3`), and a scene
-player feeds the main conductor one tag per step.
+Found on the Steam version of Senren＊Banka (KiriKiri Z behind Steam's DRM
+stub). Yuzusoft's games, and others on the same framework, build on KAG with
+KAGEX, but the story doesn't run from KAG scenario text: it is compiled into
+scene files (`*.ks.scn`, PSB data in `scn.xp3`), and a scene player feeds the
+main conductor one tag per step.
 
 * Each line arrives as one `msg` tag with the whole text: `name` (the
   character), `disp` (a display name such as 母・都子, when it differs) and
@@ -77,19 +77,14 @@ player feeds the main conductor one tag per step.
   and leaves the overlay off. The `msg` tag holds the Japanese whichever
   language the game shows.
 * Scenes draw no `ch` tags, so the click waits (`p`) that follow their lines
-  hand out nothing, and Senren＊Banka has no `name` or `choice` macros: the
-  KAG side of the hook stays quiet.
+  hand out nothing, and the KAG side of the hook stays quiet.
 
-Riddle Joker (Steam) works the same way. Its scene files store a line
-without the separate display name, but the `msg` tag the scene player builds
-looks the same. They also hold unused copies of some menus whose English is
-`(Translate/en)` followed by the Japanese; the hook never passes such a
-placeholder on as the official English.
+Differences between games:
 
-OPPAI Academy (Milk Factory, Steam, `hmaho.exe`) uses the same framework,
-with `LanguageTags` `jp`, `en`, `cn`. Its files are named after their source
-(`sc_01.txt.scn`; the adult versions are `x_sc_….txt.scn` in `adult.xp3`), so
-`storage` ends in `.txt`. All 22,632 lines have English. That English marks
-italics with `%i1` … `%r`, which `scn_clean` drops; a few lines have a stray
-`%r`. The player can rename the protagonist, but the scenes only use the
-first name as a speaker label, and the hook hands out the default one.
+* The scene files may store a line without the separate display name; the
+  `msg` tag looks the same.
+* Unused copies of some menus have `(Translate/en)` followed by the Japanese as
+  their English. The hook never passes that on as the official English.
+* English text may mark italics with `%i1` … `%r`, which `scn_clean` drops.
+* Where the player can rename the protagonist, the hook hands out the default
+  name.

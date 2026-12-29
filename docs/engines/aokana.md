@@ -1,9 +1,10 @@
-# How the Aokana hook works
+# How the Unity hook works
 
-Read from `Assembly-CSharp.dll` of the Steam version (Unity 2018.2, legacy Mono
-runtime, 32-bit). NekoNyan's engine runs its own script format, and every line
-of the script (`scripts/merge/*.bs5` in the game's `.dat` archives) holds all
-four languages, separated by `␂` (U+2402) in the order of the language setting:
+Read from `Assembly-CSharp.dll` of Aokana's Steam version (Unity 2018.2, legacy
+Mono runtime, 32-bit). NekoNyan's engine runs its own script format, and every
+line of the script (`scripts/merge/*.bs5` in the game's `.dat` archives) holds
+all four languages, separated by `␂` (U+2402) in the order of the language
+setting:
 
 ```
 ␂【Girl】：...I need to go now.␂【女の子】：「……そろそろ、行かなきゃ」␂【女孩】：「……我差不多该走了」␂…

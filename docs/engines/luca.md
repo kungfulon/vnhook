@@ -1,6 +1,6 @@
-# How the Summer Pockets REFLECTION BLUE hook works
+# How the LUCA System hook works
 
-Read from the Steam version 1.4.2.2 of `SummerPocketsRB.exe`: Prototype's LUCA
+Read from Summer Pockets REFLECTION BLUE (Steam, 1.4.2.2): Prototype's LUCA
 System engine, 64-bit, Direct3D 11. Steam's DRM keeps the program's code
 encrypted on disk and decrypts it when the game starts, so the hook looks for
 its signatures only once that is done.
@@ -44,11 +44,11 @@ options separated by `$d`.
   the line again for the second voice; vnhook keeps the first copy. The English
   quotes `❝❞` `❛❜` become `“”` `‘’`, and its small hyphen `﹣` a plain one. A
   menu option may start with the condition that shows it (`[(#6046),]`), which
-  is dropped.
+  is dropped, so a menu lists every option, also one the game hides.
 * The overlay shows the language the game doesn't (Japanese while it shows
   English or Chinese, English while it shows Japanese). The server's tick
   checks the language global, so the panel switches as soon as the player
-  does. Like Aokana's, it hooks the entry of `IDXGISwapChain::Present`, which
+  does. Like the [Unity](aokana.md) hook's, it hooks the entry of `IDXGISwapChain::Present`, which
   on 64-bit Windows usually starts with the Steam overlay's `jmp rel32`.
 
 Checked against all 96,776 messages and 185 menus of the script: the cleaned

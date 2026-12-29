@@ -23,16 +23,12 @@ Client → hook (shown in the overlay if `seq` is still on screen):
   after an inline pause. It replaces that message rather than following it.
 * `name` is the speaker set just before the line, or `""` for narration.
 * `scene`/`line` identify the message (scene number and read-flag index) and
-  are stable across playthroughs. They are `-1` if unavailable. KiriKiri has
-  no scene numbers: there `scene` is `-1`, `line` is the line in the scenario
-  file and `storage` names the file (`"storage":"script/1_5.ks"`). Koi x Shin
-  Ai Kanojo has `scene` -1 and `line` the message's number in its string
-  table (`TEXT.DAT`).
+  are stable across playthroughs. They are `-1` if unavailable. Games without
+  scene numbers have `scene` -1; there `storage` may name the script file
+  (`"storage":"script/1_5.ks"`) and `line` count within it.
 * `index` counts options within one choice menu.
-* `official` is the game's own translation, for games that ship one (Aokana,
-  Senren＊Banka, Riddle Joker, OPPAI Academy, Summer Pockets REFLECTION BLUE): `text` and
+* `official` is the game's own translation, for games that ship one: `text` and
   `name` stay Japanese, and `official` holds the English (`name` only on text
-  lines). The hooks for Aokana and Summer Pockets REFLECTION BLUE show it in
-  the overlay; the KiriKiri games show it themselves. `vnhook-translate` doesn't translate these
-  lines again. It writes them to its transcript and keeps them as context.
+  lines). `vnhook-translate` doesn't translate these lines again. It writes
+  them to its transcript and keeps them as context.
 * A client that connects mid-game first gets `hello`, then the last `text` line.

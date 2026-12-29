@@ -10,8 +10,7 @@
   host directly.
 * Cross-compile the Windows parts with MinGW-w64:
   `cmake -B build-win32 -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-i686.cmake`.
-  The 64-bit hook for Summer Pockets REFLECTION BLUE was not tried under Wine,
-  nor was Koi x Shin Ai Kanojo.
+  The 64-bit hook and the PAL hook were not tried under Wine.
 * `vnhook-launcher`, the [game library](launcher.md), builds natively too and
   runs the injector and the game through Wine: set the Wine program and prefix
   in Settings, or per game on its Game tab. Put the cross-compiled hook in an

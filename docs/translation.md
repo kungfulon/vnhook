@@ -17,7 +17,7 @@ labels are translated once by the model and cached.
 
 ## The system prompt
 
-`profiles/anemoi.ini` holds the prompt verbatim. Edit it freely.
+Each game's file in `profiles/` holds its prompt verbatim. Edit it freely.
 
 * **One line in, one line out.** Every input line has a 【speaker】 tag, with
   `【Narration】` and `【Choice】` for non-dialogue. The model is told the tag
@@ -26,8 +26,8 @@ labels are translated once by the model and cached.
 * **Format rules**: 「」→ "", 『』→ '', （）→ (), …… → ..., keep stutters, keep
   honorifics and sibling terms (兄さん → Nii-san).
 * **No additions.** The setting is background knowledge, and omitted subjects
-  are inferred from context. An earlier version let the model insert "Masumi"
-  into lines.
+  are inferred from context. An earlier version let the model insert a
+  character's name into lines.
 * **Setting and characters** come from VNDB, with spoiler-marked traits left
   out. Speech styles are described in plain English. Notes like `uses "ore"`
   leaked into translations as "(Ore)".
@@ -173,7 +173,7 @@ glossary passed that on: 六花ちゃん、待って！ became "Rikka", おは�
 "Rikka It is early today". The launcher starts LibreTranslate through
 `vnhook-serve.py` (in `libretranslate/` of its data folder), which sets
 CTranslate2's default, 1.0: "Rikka, wait!", "Good morning Rikka. It's early
-today". On 48 anemoi lines with names, lines under half the length of the
+today". On 48 lines with names, lines under half the length of the
 model's translation went from 13 to 6. It also stopped most of the phrases the
 model learned from web pages ("Home", "Close", "Contact Us"), which it gave for
 86 of 658 lines, mostly short ones like うん or ねえ. A LibreTranslate started
@@ -268,21 +268,18 @@ Measured on the free tier in December 2026:
 | gemini-3.8-flash | `none`; not `minimal` | about 55 s, or HTTP 503 "high demand" |
 | gemma-4-31b-it | `minimal`; not `none` or `low` | median 22 s (3–70 s); 3 of 40 lines HTTP 503 |
 
-* Use **gemini-3.5-flash-lite** for playing. On 7 anemoi lines it followed the
+* Use **gemini-3.5-flash-lite** for playing. On 7 lines it followed the
   profile's format rules (`Nii-san`, `"..."`, `...`), and the first line took
   1.3 s including the two refused requests. The Flash models' wait came from the
   free tier: with effort `none` they used no thinking tokens and still took
   almost a minute.
-* **gemma-4-31b-it** translated 40 lines of anemoi's scene 4 about as well as
-  the local Shisa 14B, a little more naturally in places ("Right, I was told
-  to meet a girl around here...", "It's dangerous to stand there!"). It also
-  wrote the heroine's real name where Mugi misremembers it (ふさ……わ…… became
-  "Fusa... ba..."), and one line came back cut off. At a median 22 s a line it
-  is too slow to play with on the free tier. It refuses `none` with "Thinking
-  budget is not supported for this model" and `low` with "Thinking level is not
-  supported for this model"; `minimal` turns its thinking off. Left thinking,
-  it writes the thinking into the answer as `<thought>...</thought>`, which is
-  removed with `<think>` blocks.
+* **gemma-4-31b-it** translated 40 lines about as well as the local Shisa 14B,
+  a little more naturally in places, but one line came back cut off. At a
+  median 22 s a line it is too slow to play with on the free tier. It refuses
+  `none` with "Thinking budget is not supported for this model" and `low` with
+  "Thinking level is not supported for this model"; `minimal` turns its
+  thinking off. Left thinking, it writes the thinking into the answer as
+  `<thought>...</thought>`, which is removed with `<think>` blocks.
 * Thinking counts against `max_tokens`. With 40 tokens and effort `high`, the
   reply was empty (`finish_reason: length`); a Flash model's default thinking
   took about 380 tokens on one line. So for a `gemini` model, as for OpenAI's

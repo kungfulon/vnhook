@@ -21,9 +21,8 @@ OpenGL 3), where the hook runs in the game's Wine prefix; see [Wine](wine.md).
   A program inside a Steam library is added as that Steam game.
 
 A recognized game starts with what it needs: an official English means no
-translator; Re:LieF, anemoi, Summer Pockets Sunnyside Stories and Koi x Shin
-Ai Kanojo get their translation
-profile; each gets its vnlearn tutor profile.
+translator, and other games get their translation profile; each gets its
+vnlearn tutor profile.
 
 Right-click a game in the sidebar to play it, open its folder or remove it
 (removing forgets it; nothing is deleted). Double-click plays it.
@@ -37,9 +36,8 @@ Right-click a game in the sidebar to play it, open its folder or remove it
 | The hook starts the program itself | `vnhook-inject --launch`, so the hook is in place before the game's first line (or it attaches if the game is already running) | games added from this computer |
 | Start it, then attach to its window | The game is started (a Steam game through Steam), and the hook is loaded once its window shows: by then Steam's DRM has unpacked it | Steam games |
 
-Koi x Shin Ai Kanojo needs the hook from its first line on Windows set to a
-language other than Japanese: its page warns if it is set to start any other
-way.
+Some games need the hook from their first line; their page warns if they are
+set to start any other way.
 
 When the hook is in, the translator starts (unless the game has an official
 English or you turned it off), with LibreTranslate first when it translates

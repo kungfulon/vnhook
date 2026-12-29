@@ -27,8 +27,8 @@ web page:
   so you can learn the ones that matter most for the game first.
 * **Study tools:** mark known words, so unknown ones stay underlined; a
   vocabulary deck that keeps each word's sentence and translation; Anki export.
-* **Official translations:** for a game that ships one (Aokana, Senren＊Banka, Riddle Joker, OPPAI Academy, Summer Pockets REFLECTION BLUE), its English
-  appears under each line. Untick **Translation** (or press T) to keep it
+* **Official translations:** for a game that ships one, its English appears under
+  each line. Untick **Translation** (or press T) to keep it
   hidden until you click, so you read the Japanese first. The tutor gets it as
   a reference and points out where the localization departs from the
   Japanese, and deck cards take it as the sentence translation.

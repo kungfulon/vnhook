@@ -1,116 +1,60 @@
 # Supported games
 
-| Game | Engine | English |
-|---|---|---|
-| anemoi | SiglusEngine 1.1.141.3 | LLM translation in the overlay |
-| Re:LieF 〜親愛なるあなたへ〜 (Steam) | KiriKiri Z 1.3.3.7 (KAG) | LLM translation in the overlay |
-| Aokana - Four Rhythms Across the Blue (Steam) | Unity 2018.2 (Mono) | the game's official translation, in the overlay beside the Japanese |
-| Senren＊Banka (Steam) | KiriKiri Z (Yuzusoft's scene files) | the game's official translation, which the game shows with the Japanese |
-| Riddle Joker (Steam) | KiriKiri Z (Yuzusoft's scene files) | the same as Senren＊Banka |
-| OPPAI Academy: Big, Bouncy, Booby Babes! (Steam, adult) | KiriKiri Z (scene files, like Yuzusoft's) | the game's official translation, which the game can show with the Japanese |
-| Summer Pockets REFLECTION BLUE (Steam) | LUCA System, 64-bit | the game's official translation, in the overlay beside the Japanese |
-| Summer Pockets Sunnyside Stories | SiglusEngine 1.1.142.1 | LLM translation in the overlay |
-| 恋×シンアイ彼女 (Koi x Shin Ai Kanojo, DMM download) | AMUSE CRAFT's PAL | LLM translation in the overlay |
+| Game | Engine | Program | `-Game` | English |
+|---|---|---|---|---|
+| anemoi | [SiglusEngine](engines/siglusengine.md) 1.1.141.3 | `SiglusEngine.exe` | `anemoi` | translator |
+| Summer Pockets Sunnyside Stories | [SiglusEngine](engines/siglusengine.md) 1.1.142.1 | `SiglusEngine.exe` | `spss` | translator |
+| Re:LieF 〜親愛なるあなたへ〜 (Steam) | [KiriKiri Z](engines/kirikiri.md), KAG | `ReLieF.exe` | `relief` | translator |
+| Senren＊Banka (Steam) | [KiriKiri Z](engines/kirikiri.md#scene-files), scene files | `SenrenBanka.exe` | `senren` | official, in the game |
+| Riddle Joker (Steam) | [KiriKiri Z](engines/kirikiri.md#scene-files), scene files | `RiddleJoker.exe` | `riddlejoker` | official, in the game |
+| OPPAI Academy: Big, Bouncy, Booby Babes! (Steam, adult) | [KiriKiri Z](engines/kirikiri.md#scene-files), scene files | `hmaho.exe` | `oppai` | official, in the game |
+| Aokana - Four Rhythms Across the Blue (Steam, 1.22) | [Unity](engines/aokana.md) 2018.2 | `Aokana.exe` | `aokana` | official, in the overlay |
+| Summer Pockets REFLECTION BLUE (Steam, 1.4.2.2) | [LUCA System](engines/luca.md), 64-bit | `SummerPocketsRB.exe` | `sprb` | official, in the overlay |
+| 恋×シンアイ彼女 (Koi x Shin Ai Kanojo, DMM, 1.15.0.0) | [PAL](engines/pal.md) | `koikake.exe` | `koikake` | translator |
 
-vnlearn works with all of them and has a game profile for each, so its tutor
-knows the setting and the cast. Aokana, the Yuzusoft games, OPPAI Academy, Summer Pockets
-REFLECTION BLUE, Sunnyside Stories and Koi x Shin Ai Kanojo were tested on
-Windows only.
+*Program* is the name for `vnhook-inject --name`, and *`-Game`* the option of
+`tools\play-windows.cmd` (see [Getting started](getting-started.md#run)).
+*English* is where the English comes from:
 
-The hook recognizes engines, not titles, so other games may work too. Other
-SiglusEngine builds are located by byte signatures. Other KiriKiri games work
-if they run their scenario on KAG (set their macro names in `vnhook.ini`, see
-[KiriKiri](engines/kirikiri.md)) or play Yuzusoft's scene files. The 64-bit
-hook looks for Summer Pockets REFLECTION BLUE's code; other LUCA System games
-may share it, but none were tried. The same goes for Koi x Shin Ai Kanojo's
-code and other games on the PAL engine. If something doesn't, `vnhook.log`
-says which hook failed; see also [Limitations](limitations.md).
+* **translator:** `vnhook-translate` translates each line into the overlay,
+  with the game's profile, `profiles/<-Game name>.ini`.
+* **official, in the overlay:** the game ships an English translation. The
+  overlay shows it while the game shows Japanese, and the Japanese while the
+  game shows English.
+* **official, in the game:** the game can show both languages by itself, so
+  there is no overlay.
 
-## anemoi
+vnlearn has a tutor profile for every game, and shows the official English
+where there is one. All of them were tested on Windows; for macOS there is only
+a script for anemoi under Wine, `tools/play-macos.sh`.
 
-Key/VISUAL ARTS. Start the game, then run `vnhook-inject` (it attaches to
-`SiglusEngine.exe` by default) and `vnhook-translate`, which uses
-`profiles/anemoi.ini` by default. `tools\play-windows.cmd -Game anemoi` does
-it in one step for a running game, or one started with `-Exe PATH`;
-`tools/play-macos.sh` starts it under Wine on macOS.
-How the hook works: [SiglusEngine](engines/siglusengine.md).
+## Notes
 
-## Re:LieF 〜親愛なるあなたへ〜
+* **Sunnyside Stories** has a different narrator in each story; its profile
+  [names them](translation.md#several-narrators). The poems in the opening and
+  the epilogue aren't captured.
+* **OPPAI Academy:** the protagonist's speaker label is always the default
+  name, even if you rename him. The quest screens aren't captured.
+* **Summer Pockets REFLECTION BLUE** needs the
+  [64-bit build](getting-started.md#64-bit-games). The opening narration and
+  other text outside the message window aren't captured.
+* **Koi x Shin Ai Kanojo:** on Windows set to a language other than Japanese,
+  start it with `vnhook-inject --launch` (or `-Exe`), as it needs the hook
+  before its first line ([why](engines/pal.md#locale)). It was tested with the
+  game's own program, taken out of the DMM release's SoftDenchi launcher, not
+  through that launcher.
 
-Steam app 1518770. `vnhook-inject --name ReLieF.exe`, then
-`vnhook-translate --profile profiles/relief.ini`. `tools\play-windows.cmd`
-starts it through Steam (it is the default game).
-How the hook works: [KiriKiri](engines/kirikiri.md).
+## Other games
 
-## Aokana - Four Rhythms Across the Blue
+The hook recognizes engines, not titles, so other games may work:
 
-Steam app 1044620, version 1.22. The script holds the official English, so
-there is no translator: `vnhook-inject --name Aokana.exe`, or
-`tools\play-windows.cmd -Game aokana`. The overlay shows the English while
-the game shows Japanese, and the Japanese while it shows English; the game's
-**E** and **J** keys switch.
-How the hook works: [Aokana](engines/aokana.md).
+* **SiglusEngine:** other versions are found by byte signatures.
+* **KiriKiri:** games that run on KAG (set their macro names in `vnhook.ini`,
+  see [KiriKiri](engines/kirikiri.md)) or play scene files. Without an
+  official English, scene-file lines go to the translator; the overlay is
+  untested there.
+* **Unity, LUCA System, PAL:** the hooks look for the tested game's own code.
+  Other games may share it, but none were tried.
 
-## Senren＊Banka and Riddle Joker
-
-Yuzusoft's games, Steam apps 1144400 and 1277930. The game shows the
-Japanese and the official English together (its main and sub text language),
-so there is no overlay and no translator: the hook hands both to vnlearn.
-`vnhook-inject --name SenrenBanka.exe` (or `RiddleJoker.exe`), or
-`tools\play-windows.cmd -Game senren` (or `-Game riddlejoker`).
-How the hook works: [KiriKiri](engines/kirikiri.md), "Yuzusoft's scene files".
-
-## OPPAI Academy: Big, Bouncy, Booby Babes!
-
-Milk Factory's adult game (もっと！孕ませ！炎のおっぱい異世界エロ魔法学園！),
-Steam app 1590600. The script holds Japanese, English and Chinese, and the
-game shows one or two of them (main and sub language in its options). The hook
-hands the Japanese with the official English to vnlearn whichever is on
-screen, so there is no overlay and no translator:
-`vnhook-inject --name hmaho.exe`, or `tools\play-windows.cmd -Game oppai`.
-In vnlearn, choose its game profile. The story has no choice menus; the quest
-screens aren't captured.
-How the hook works: [KiriKiri](engines/kirikiri.md), "Yuzusoft's scene files".
-
-## Summer Pockets REFLECTION BLUE
-
-Key/VISUAL ARTS, Steam app 3418570, version 1.4.2.2. The game is 64-bit, so
-it needs the 64-bit build (`build64`, see
-[Getting started](getting-started.md#64-bit-games)). The script holds the
-official English (and Chinese), so there is no translator: start the game,
-then `build64\bin\Release\vnhook-inject --name SummerPocketsRB.exe`, or
-`tools\play-windows.cmd -Game sprb`. As with Aokana, the overlay shows the
-English while the game shows Japanese, and the Japanese while it shows
-English; it follows the game's left+right click switch. The opening
-narration and a few other lines outside the message window aren't captured
-(see [Limitations](limitations.md)).
-How the hook works: [Summer Pockets REFLECTION BLUE](engines/luca.md).
-
-## Summer Pockets Sunnyside Stories
-
-Key/VISUAL ARTS, 2026. Sixteen short stories around Summer Pockets, without
-menu choices. Despite the name it has nothing in common with REFLECTION BLUE's
-engine: it is a 32-bit SiglusEngine game like anemoi and uses the normal build.
-There is no official English, so lines go to the translator:
-`vnhook-inject`, then `vnhook-translate --profile profiles/spss.ini`; or
-`tools\play-windows.cmd -Game spss` for a running game, or with `-Exe PATH`.
-Each story is told by another character, and the chapter's title character
-isn't always the one. The profile's [`[narrators]`](translation.md#several-narrators)
-tells the translator and vnlearn's tutor who "I" is. Names and terms follow
-REFLECTION BLUE's official English. Tested on Windows only.
-How the hook works: [SiglusEngine](engines/siglusengine.md).
-
-## Koi x Shin Ai Kanojo
-
-恋×シンアイ彼女, Us:track, the DMM download edition (`koikake.exe` 1.15.0.0).
-There is no official English, so lines go to the translator:
-`vnhook-inject --launch D:\Games\koikake\koikake.exe`, then
-`vnhook-translate --profile profiles/koikake.ini`; or
-`tools\play-windows.cmd -Game koikake -Exe D:\Games\koikake\koikake.exe`.
-On Windows set to a language other than Japanese the game crashes on its
-first line by itself; the hook fixes that (no Locale Emulator needed), so
-start the game through the injector, or inject it at the title screen. The
-DMM release starts the game through SoftDenchi's launcher; vnhook was tested
-on the game's own program, taken out of it (see
-[Limitations](limitations.md)).
-How the hook works: [Koi x Shin Ai Kanojo](engines/pal.md).
+If something doesn't work, `vnhook.log` says which hook failed. See also
+[Limitations](limitations.md).

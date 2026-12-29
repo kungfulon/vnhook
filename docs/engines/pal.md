@@ -1,10 +1,10 @@
-# How the Koi x Shin Ai Kanojo hook works
+# How the PAL hook works
 
-Read from the DMM download edition: `koikake.exe` 1.15.0.0 (built 2015-09-04)
-and `Pal.dll` 1.10.0.0, AMUSE CRAFT's PAL engine, 32-bit, Direct3D 9. The DMM
-release wraps the game in SoftDenchi's launcher, which extracts the real
-program and runs it; vnhook was tested on that program, taken out of the
-wrapper and saved as `koikake.exe`.
+Read from Koi x Shin Ai Kanojo's DMM download edition: `koikake.exe` 1.15.0.0
+(built 2015-09-04) and `Pal.dll` 1.10.0.0, AMUSE CRAFT's PAL engine, 32-bit,
+Direct3D 9. The DMM release wraps the game in SoftDenchi's launcher, which
+extracts the real program and runs it; vnhook was tested on that program, taken
+out of the wrapper and saved as `koikake.exe`.
 
 `data.pac` holds `SCRIPT.SRC`, the compiled scenario, and `TEXT.DAT`, every
 string the scenario uses: `[u32 number][Shift-JIS text\0]`, 61,679 entries,
