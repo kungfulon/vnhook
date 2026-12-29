@@ -36,6 +36,26 @@ labels are translated once by the model and cached.
 * **No stage directions.** Parentheses only where the Japanese has （）. The
   8B model otherwise appends "(Mugi says)", "(sighs)" or "(polite form)".
 
+## Several narrators
+
+In a game whose stories have different narrators, the Japanese often leaves out
+who "I" is, and a prompt can't say it for all of them. `[narrators]` in a
+profile does, by the scene and line numbers the hook reports:
+
+```
+[narrators]
+# scene 2, then scene 2 from line 563 on
+2 = Shiroha
+2:563 = Hairi
+```
+
+Narration there goes to the model as `【Narration: Shiroha】…` (also accepted by
+`--stdin`) and is cached per narrator; elsewhere it stays `【Narration】`. The
+prompt has to explain the tag: see `profiles/spss.ini`. A vnlearn profile takes
+the same as a `[narrators]` table with quoted keys (`"2:563" = "羽依里"`).
+vnlearn shows each line's scene and line number above it. Only SiglusEngine
+games report them as fixed numbers of the script.
+
 ## Clean-up of model output
 
 The model still adds things now and then, so `src/translate/postprocess.cpp`

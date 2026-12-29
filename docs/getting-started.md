@@ -78,8 +78,8 @@ first line (see [Supported games](games.md#koi-x-shin-ai-kanojo)).
 
 The model and profile in `vnhook-translate.ini` default to
 `shisa-v2.1-unphi4-14b-i1` (see [Model](translation.md#model)) and `profiles/anemoi.ini`. For
-Re:LieF, set `profile = profiles/relief.ini`, and for Koi x Shin Ai Kanojo
-`profiles/koikake.ini` (or pass `--profile`). Rebuilding refreshes
+Re:LieF, set `profile = profiles/relief.ini`, for Summer Pockets Sunnyside
+Stories `profiles/spss.ini`, and for Koi x Shin Ai Kanojo `profiles/koikake.ini` (or pass `--profile`). Rebuilding refreshes
 `profiles/` but never overwrites your edited `.ini` files.
 
 `tools\play-windows.cmd` does steps 2 and 3 and starts [vnlearn](vnlearn/guide.md).
@@ -87,7 +87,7 @@ It attaches to the running game, or starts Re:LieF through Steam, injects the
 hook, and opens the vnlearn page (setting vnlearn up on first use). Then it
 runs the translator with the game's profile in that window. Closing the game
 stops the translator and vnlearn, and Ctrl-C stops them while the game keeps
-running. Options: `-Game anemoi`, `-Game koikake` (with `-Exe PATH` unless it is running), `-Game aokana`, `-Game senren`, `-Game riddlejoker`, `-Game sprb` (the last four: no translator; `sprb` uses `build64`), `-Exe PATH` to launch a non-Steam game,
+running. Options: `-Game anemoi`, `-Game spss`, `-Game koikake` (with `-Exe PATH` unless it is running), `-Game aokana`, `-Game senren`, `-Game riddlejoker`, `-Game sprb` (the last four: no translator; `sprb` uses `build64`), `-Exe PATH` to launch a non-Steam game,
 `-Model`, `-Config`, `-NoTranslator`, `-NoLearn`. Logs and transcripts go to
 `%LOCALAPPDATA%\vnhook\logs`.
 

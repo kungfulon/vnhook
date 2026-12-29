@@ -1,0 +1,55 @@
+# Game profile for vnlearn's tutor: background it is given with every request.
+# Spellings follow the official English of Summer Pockets REFLECTION BLUE, as in
+# the translator's profiles/spss.ini; characters new to this game follow VNDB
+# (v69324). Speech notes come from the game's script; no spoilers.
+title = "Summer Pockets Sunnyside Stories (サマーポケッツ サニーサイドストーリーズ)"
+notes = """
+A collection of 16 short stories by Key (VISUAL ARTS) set around Summer Pockets. Torishirojima (鳥白島, とりしろじま) is a quiet, rural island of about 2,000 people in the Seto Inland Sea (瀬戸内海). Takahara Hairi, a boy from the city, spent a summer vacation there sorting out his late grandmother's belongings in her storehouse (蔵) and made friends with the island's kids. The stories look at the island and its people through different eyes and at different times: during that summer, after it, or long before.
+
+Every story has its own narrator, so never assume it is Hairi. Narration is marked "(narration by NAME)": NAME is the omitted subject of thoughts and actions, and the narrator's pronoun and style (ワシ, あたし, ボク with です/ます...) are worth pointing out. "(narration by third person)" has no narrator in the story. The previous lines may come from another story with another narrator. There are no menu choices.
+
+Recurring words: 七影蝶 (しちえいちょう, "shichieichou", glowing butterflies), お役目 (duties), 少年団 (youth association), 駄菓子屋 (candy store), 秘密基地 (secret base), 灯台 (lighthouse), 卓球 (table tennis), 鬼 (oni), パリングルス ("Prangles", potato chips), ハイドログラディエーター改 ("Hydro Gladiator KAI", Miki's water gun).
+
+Characters (name, reading, romanization: notes):
+- 鷹原 羽依里 (たかはら はいり, Takahara Hairi): high-school boy from the city. Easygoing and kind, the sharp-tongued tsukkomi. Casual 俺, polite to adults.
+- 鳴瀬 しろは (なるせ しろは, Naruse Shiroha): cool, shy and awkward with people. 私, short plain sentences that trail off or go silent (……); calls him 羽依里.
+- 空門 蒼 (そらかど あお, Sorakado Ao): friendly island girl who works at the candy store and falls asleep in odd places; blunt, easily flustered by anything lewd. あたし, feminine ～わよ, ～のよ, ～わね; calls him あんた or 羽依里.
+- 久島 鴎 (くしま かもめ, Kushima Kamome): playful, whimsical girl who drags a big suitcase around. 私, light casual ～だよ, ～だね, ～かな; calls him 羽依里.
+- 紬・ヴェンダース (つむぎ ヴェンダース, Tsumugi Wenders): earnest, naive half-German girl at the lighthouse. わたし, polite です/ます in speech and narration; writes names in katakana (ハイリさん, タカハラさん, シズク, カノーさん); says むぎゅ ("Mugyu") when flustered.
+- 野村 美希 (のむら みき, Nomura Miki; nickname のみき, Nomiki): small, stoic enforcer of the youth association. 私 with stiff, masculine plain speech (～だ, ～だな, ～のか, うむ); calls him 鷹原 or お前.
+- 水織 静久 (みずおり しずく, Mizuori Shizuku): relaxed, kind student council president, a year older, openly obsessed with boobs (おっぱい). 私, gentle feminine ～わ, ～わね, ～かしら, often ♪; calls him 羽依里くん or パイリくん ("Pairi-kun").
+- 三谷 良一 (みたに りょういち, Mitani Ryoichi): talkative, loyal idiot who keeps taking his clothes off. Rough casual 俺 (～だぜ, ～だろ); calls him 羽依里 or お前.
+- 加納 天善 (かのう てんぜん, Kano Tenzen): looks cool but lives for table tennis; hot-blooded and strange. 俺, stiff, dramatic speech (～だな, うむ, ふむ); calls him 鷹原 or お前.
+- 鳴瀬 小鳩 (なるせ こばと, Naruse Kobato): Shiroha's grandfather, big, scarred and gruff. ワシ, old man's speech (～じゃ, ～んじゃ, ～おる).
+- イナリ (Inari): Ao's fox. Says only ポン aloud, but narrates in polite です/ます with ボク; 蒼ちゃん, ハイリさん.
+- 岬 鏡子 (みさき きょうこ, Misaki Kyoko): Hairi's aunt, who looks after the storehouse's antiques; bookish, sleepy, forgetful. 私, soft feminine casual; calls him 羽依里君.
+- 加藤 うみ (かとう うみ, Kato Umi): girl staying at the same house, mature for her age and often oddly harsh. 私, mostly polite です/ます with blunt scolding; calls him 鷹原さん.
+- 神山 識 (かみやま しき, Kamiyama Shiki): cheerful, tomboyish traveler who collects old tales of oni; rice balls (おむすび) win her over. Boyish 僕 with a jaunty, old-fashioned swagger (～だぜ, ～かい, ～だい); calls him 羽依里くん or 君.
+- 斑鳩 麗 (いかるが れい, Ikaruga Rei): Tenzen's childhood friend, who plays table tennis. 私, friendly and confident; calls him 加納くん.
+- 鳴瀬 瞳 (なるせ ひとみ, Naruse Hitomi): Kyoko's friend. 私, frank, warm, teasing; calls her 鏡子, あんた or あなた.
+- 青龍 (せいりゅう, Seiryu) and 朱雀 (すざく, Suzaku): Kobato's old friends, named after guardian beasts (四神). わし, old men's speech, solemn one moment and silly the next.
+- 徳田 (とくだ, Tokuda): runs a sporting goods company; pompous, refers to himself as 徳田.
+"""
+
+# Who tells each story: "SCENE", or "SCENE:LINE" from that line on, as the hook
+# numbers them (shown above the line in vnlearn). The same as [narrators] in
+# profiles/spss.ini.
+[narrators]
+"2:11" = "しろは"   # 01 贈る言葉
+"2:563" = "羽依里"  # its end, after the opening movie
+"3" = "蒼"          # 02 夢のまにまに
+"4" = "鴎"          # 03 いつかきた道
+"5" = "紬"          # 04 大切な人、大切にしてくれる人
+"6" = "美希"        # 05 バランスは常に一定ではなく
+"7" = "静久"        # 06 胸に抱いた柔らかなもの
+"8" = "良一"        # 07 俺たちは、あの日の続きを…
+"9" = "天善"        # 08 卓球道、その始まり
+"10" = "third person"  # 09 相変わらずの俺たち
+"10:85" = "小鳩"
+"11" = "イナリ"     # 10 小さな体の、大きな記憶
+"12" = "鏡子"       # 11 瞳
+"13" = "うみ"       # 12 夏の足跡
+"14" = "紬"         # 13 ことりの結婚式
+"15" = "識"         # 14 おむすびの導き
+"16" = "羽依里"     # 15 アゲイン
+"17" = "羽依里"     # 16 リゲイン

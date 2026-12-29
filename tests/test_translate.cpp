@@ -118,6 +118,27 @@ TEST(profile_sections_and_glossary) {
     CHECK(!load_profile(path, p, err));
 }
 
+TEST(profile_narrators_by_scene_and_line) {
+    const std::string path = temp_file("vnhook_test_narrators.ini");
+    {
+        std::ofstream f(std::filesystem::u8path(path), std::ios::binary);
+        f << "[game]\ntitle = demo\n[narrators]\n# comment\n2:563 = Hairi\n2 = Shiroha\n3 = Ao\nx = nobody\n";
+    }
+    Profile p;
+    std::string err;
+    CHECK(load_profile(path, p, err));
+    CHECK(p.narrators.size() == 3);
+    CHECK(narration_tag(p, 2, 13) == "Narration: Shiroha");
+    CHECK(narration_tag(p, 2, 562) == "Narration: Shiroha");
+    CHECK(narration_tag(p, 2, 563) == "Narration: Hairi");
+    CHECK(narration_tag(p, 2, -1) == "Narration: Shiroha");
+    CHECK(narration_tag(p, 3, 900) == "Narration: Ao");
+    CHECK(narration_tag(p, 4, 1) == "Narration");
+    CHECK(narration_tag(p, -1, -1) == "Narration");
+    CHECK(narration_tag(default_profile(), 2, 1) == "Narration");
+    std::filesystem::remove(std::filesystem::u8path(path));
+}
+
 TEST(cache_persists_entries) {
     const std::string path = temp_file("vnhook_test_cache.jsonl");
     std::filesystem::remove(std::filesystem::u8path(path));

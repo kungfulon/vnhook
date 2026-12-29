@@ -1,6 +1,7 @@
 #include "profile.h"
 
 #include <cctype>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -85,7 +86,8 @@ bool load_profile(const std::string& path_utf8, Profile& out, std::string& err) 
     while (std::getline(lines, raw)) {
         if (!raw.empty() && raw.back() == '\r') raw.pop_back();
         const std::string line = trim(raw);
-        if (line == "[game]" || line == "[names]" || line == "[examples]" || line == "[prompt]") {
+        if (line == "[game]" || line == "[names]" || line == "[examples]" || line == "[narrators]" ||
+            line == "[prompt]") {
             section = line;
             saw_examples |= section == "[examples]";
             continue;
@@ -105,6 +107,15 @@ bool load_profile(const std::string& path_utf8, Profile& out, std::string& err) 
         std::string k = trim(line.substr(0, eq)), v = trim(line.substr(eq + 1));
         if (section == "[game]" && k == "title") p.title = v;
         if (section == "[names]" && !k.empty()) p.names[k] = v;
+        if (section == "[narrators]") {  // SCENE = NAME, or SCENE:LINE = NAME from that line on
+            char* end = nullptr;
+            Narrator n;
+            n.scene = std::strtoll(k.c_str(), &end, 10);
+            if (end == k.c_str()) continue;
+            if (*end == ':') n.from_line = std::strtoll(end + 1, nullptr, 10);
+            n.name = v;
+            p.narrators.push_back(std::move(n));
+        }
     }
 
     Profile def = default_profile();
@@ -124,6 +135,15 @@ std::string lookup_name(const Profile& p, const std::string& name_ja) {
         if (strip_spaces(kv.first) == compact) return kv.second;
     }
     return std::string();
+}
+
+std::string narration_tag(const Profile& p, int64_t scene, int64_t line) {
+    const Narrator* best = nullptr;
+    for (const Narrator& n : p.narrators) {
+        if (n.scene != scene || n.from_line > (line < 0 ? 0 : line)) continue;
+        if (!best || n.from_line >= best->from_line) best = &n;
+    }
+    return best && !best->name.empty() ? "Narration: " + best->name : "Narration";
 }
 
 } // namespace vnhook

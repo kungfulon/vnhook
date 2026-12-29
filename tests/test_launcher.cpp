@@ -202,8 +202,10 @@ TEST(presets_are_found_by_steam_id_and_program) {
     CHECK(p && std::string(p->id) == "sprb" && p->bits == 64 && p->official_english);
     CHECK(!find_preset_by_steam(0));
     CHECK(find_preset_by_program("KOIKAKE.EXE", "D:/Games/whatever") == find_preset("koikake"));
-    // SiglusEngine.exe is every SiglusEngine game: only anemoi's folder means anemoi.
+    // SiglusEngine.exe is every SiglusEngine game: the folder tells which.
     CHECK(find_preset_by_program("SiglusEngine.exe", "C:/Games/anemoi") == find_preset("anemoi"));
+    CHECK(find_preset("spss") != nullptr);
+    CHECK(find_preset_by_program("SiglusEngine.exe", "F:/key/Summer Pockets Sunnyside Stories") == find_preset("spss"));
     CHECK(!find_preset_by_program("SiglusEngine.exe", "C:/Games/Other"));
     for (const auto& pr : presets()) {
         // A game with an official English has no translator profile, the others one.

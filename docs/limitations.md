@@ -22,6 +22,10 @@
   script only puts in the backlog (226 lines). Menus list every option, also
   one the game hides until a condition is met. Lines come with `scene` and
   `line` -1.
+* Summer Pockets Sunnyside Stories: only 1.1.142.1 on Windows was tested. The
+  poem that opens the first story and the one in the epilogue (about a dozen
+  lines each) are drawn as text objects outside the message window and aren't
+  captured.
 * Koi x Shin Ai Kanojo: only the DMM download edition on Windows was tested,
   with the game's program taken out of its SoftDenchi launcher. Started
   through the launcher, the game runs as a second process that the launcher

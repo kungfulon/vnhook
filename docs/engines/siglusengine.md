@@ -28,6 +28,16 @@ unrelocated image at 0x400000):
   publishes a message once it has been unchanged for 40 ms. The window procedure's `Present` call yields
   the device global (`0x4E2A090`) for the overlay.
 
+The same signatures match 1.1.142.1 (Summer Pockets Sunnyside Stories) without
+changes: the text call is at `0x6633B3`, name `0x662F60`, ruby `0x555687`,
+choices `0x6642D2` and `0x664817`, all to expand at `0x6627F0`; the offsets of
+the scene, line and buffer are the same. The scene number is the scene's index
+in `Scene.pck`, whose header lists the scene names as plain UTF-16.
+
+While a game runs, its Direct3D device's `Present` entry is put back to the
+original now and then (nine times in the first minute of Sunnyside Stories), so
+the overlay checks it twice a second and hooks it again.
+
 Every hooked call must resolve to the same expand routine inside the game
 image. This guards against false matches and double injection. To support
 another build, find the `0x31`/`0x32` cases in the interpreter (search for the

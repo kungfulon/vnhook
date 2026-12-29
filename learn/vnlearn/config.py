@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tomllib
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
@@ -66,6 +67,18 @@ class Settings:
             return profile["title"], profile["notes"]
         return self.game_title, self.game_notes
 
+    def narrator(self, line: dict) -> str:
+        """Who tells a narration line, where the selected profile says so: its
+        `narrators` table maps "SCENE", or "SCENE:LINE" from that line on, to a name."""
+        if line.get("name") or line.get("kind") == "choice" or line.get("game") not in (None, "", self.game_id()):
+            return ""
+        best, name = -1, ""
+        for key, who in game_profiles().get(self.game_profile, {}).get("narrators", {}).items():
+            scene, _, start = key.partition(":")
+            if scene == str(line.get("scene", -1)) and best < int(start or 0) <= max(line.get("line_no", -1), 0):
+                best, name = int(start or 0), who
+        return name
+
     def game_id(self) -> str:
         """The game new lines are filed under for the word counts: the
         selected profile's id, else "custom:<title>" (or "custom")."""
@@ -116,8 +129,9 @@ class Settings:
 
 def game_profiles() -> dict[str, dict]:
     """Game profiles by id (the file name): the built-in ones, then the user's own
-    in data/profiles/, which may replace them. A file holds `title` and `notes`
-    (TOML); one that doesn't parse is left out."""
+    in data/profiles/, which may replace them. A file holds `title`, `notes` and,
+    for a game with several narrators, a `narrators` table (TOML; see
+    Settings.narrator); one that doesn't parse is left out."""
     out = {}
     for folder in (PROFILES_DIR, DATA_DIR / "profiles"):
         for path in sorted(folder.glob("*.toml")):
@@ -129,6 +143,10 @@ def game_profiles() -> dict[str, dict]:
                 continue
             out[path.stem] = {"id": path.stem, "title": str(data.get("title") or path.stem),
                               "notes": str(data.get("notes", "")).strip()}
+            narrators = data.get("narrators")
+            if isinstance(narrators, dict):
+                out[path.stem]["narrators"] = {k: str(v) for k, v in narrators.items()
+                                               if re.fullmatch(r"\d+(:\d+)?", k)}
     return out
 
 

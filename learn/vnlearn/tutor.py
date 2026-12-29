@@ -99,7 +99,9 @@ def _hanviet_block(pairs: list[tuple[str, str]]) -> str:
 def _speaker(line: dict) -> str:
     if line["kind"] == "choice":
         return "(menu choice)"
-    return f"【{line['name']}】" if line["name"] else "(narration)"
+    if line["name"]:
+        return f"【{line['name']}】"
+    return f"(narration by {line['narrator']})" if line.get("narrator") else "(narration)"
 
 
 def _official(line: dict) -> str:
@@ -197,7 +199,10 @@ class Tutor:
             del self._inflight[key]
 
     def _context(self, line: dict) -> list[dict]:
-        return self.store.context_before(line["id"], self.settings.context_lines)
+        return [self._narrated(l) for l in self.store.context_before(line["id"], self.settings.context_lines)]
+
+    def _narrated(self, line: dict) -> dict:
+        return {**line, "narrator": self.settings.narrator(line)}
 
     def _hanviet(self, line: dict) -> list[tuple[str, str]]:
         return hanviet_words(self.analyzer, line["text"]) if is_vietnamese(self.settings.explain_language) else []
@@ -208,7 +213,7 @@ class Tutor:
 
     async def explain_line(self, line: dict, force: bool = False) -> dict:
         backend = self.backend_factory()
-        prompt = line_prompt(line, self._context(line), self.settings.explain_language, self._hanviet(line))
+        prompt = line_prompt(self._narrated(line), self._context(line), self.settings.explain_language, self._hanviet(line))
         return await self._cached(
             self.line_key(line), "line",
             lambda: backend.complete(system_prompt(self.settings), prompt, LINE_SCHEMA), force)
@@ -217,14 +222,14 @@ class Tutor:
         backend = self.backend_factory()
         s = self.settings
         key = text_key("word", word["surface"], line["text"], s.learner_level, s.explain_language)
-        prompt = word_prompt(word, line, self._context(line), s.explain_language, self._hanviet(line))
+        prompt = word_prompt(word, self._narrated(line), self._context(line), s.explain_language, self._hanviet(line))
         return await self._cached(key, "word", lambda: backend.complete(system_prompt(s), prompt, WORD_SCHEMA),
                                   force)
 
     async def ask(self, line: dict, question: str) -> dict:
         backend = self.backend_factory()
         history = self.store.chat(line["id"])
-        prompt = ask_prompt(line, self._context(line), history, question, self._hanviet(line))
+        prompt = ask_prompt(self._narrated(line), self._context(line), history, question, self._hanviet(line))
         async with self._slots:
             res = await backend.complete(system_prompt(self.settings), prompt, None)
         answer = str(res.value)

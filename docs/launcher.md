@@ -21,7 +21,8 @@ OpenGL 3), where the hook runs in the game's Wine prefix; see [Wine](wine.md).
   A program inside a Steam library is added as that Steam game.
 
 A recognized game starts with what it needs: an official English means no
-translator; Re:LieF, anemoi and Koi x Shin Ai Kanojo get their translation
+translator; Re:LieF, anemoi, Summer Pockets Sunnyside Stories and Koi x Shin
+Ai Kanojo get their translation
 profile; each gets its vnlearn tutor profile.
 
 Right-click a game in the sidebar to play it, open its folder or remove it

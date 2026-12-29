@@ -58,6 +58,7 @@ struct Job {
     int64_t index = 0;
     int64_t replaces = -1;  // seq of the partial text this one completes, or -1
     std::string name_ja, text_ja;
+    std::string narration;  // --stdin: the line's own narration tag
     // The game's own translation, when it ships one (the hook's "official").
     bool official = false;
     std::string name_official, text_official;
@@ -301,7 +302,10 @@ private:
 
     void handle(const Job& job) {
         const bool choice = job.kind == Job::Choice;
-        const std::string tag = choice ? "Choice" : job.name_ja.empty() ? "Narration" : job.name_ja;
+        const std::string tag = choice                   ? "Choice"
+                                : !job.name_ja.empty()   ? job.name_ja
+                                : !job.narration.empty() ? job.narration
+                                                         : narration_tag(profile_, job.scene, job.line);
         const std::string user = "\xE3\x80\x90" + tag + "\xE3\x80\x91" + job.text_ja;  // 【tag】text
         const std::string key = tag + "\t" + job.text_ja;
         std::string name_en, en;
@@ -570,7 +574,8 @@ int main(int argc, char** argv) {
                 const std::string tag = line.substr(open.size(), end - open.size());
                 j.text_ja = line.substr(end + close.size());
                 if (tag == "Choice") j.kind = Job::Choice;
-                else if (tag != "Narration") j.name_ja = tag;
+                else if (tag == "Narration" || tag.compare(0, 11, "Narration: ") == 0) j.narration = tag;
+                else j.name_ja = tag;
             }
             translator.translate_now(j);
         }

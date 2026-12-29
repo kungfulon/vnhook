@@ -1,7 +1,7 @@
 import json
 
 from vnlearn import config
-from vnlearn.tutor import system_prompt
+from vnlearn.tutor import line_prompt, system_prompt
 
 
 def test_builtin_profiles_name_the_cast_with_readings():
@@ -27,6 +27,10 @@ def test_builtin_profiles_name_the_cast_with_readings():
     assert sprb["title"].startswith("Summer Pockets REFLECTION BLUE")
     for name in ("鷹原 羽依里 (たかはら はいり", "鳴瀬 しろは (なるせ しろは", "空門 蒼", "久島 鴎", "紬・ヴェンダース", "加藤 うみ"):
         assert name in sprb["notes"]
+    spss = profiles["spss"]
+    assert spss["title"].startswith("Summer Pockets Sunnyside Stories")
+    for name in ("鷹原 羽依里 (たかはら はいり", "鳴瀬 小鳩 (なるせ こばと", "イナリ", "斑鳩 麗", "鳴瀬 瞳", "青龍", "朱雀"):
+        assert name in spss["notes"]
     koikake = profiles["koikake"]
     assert koikake["title"].startswith("Koi x Shin Ai Kanojo")
     for name in ("國見 洸太郎 (くにみ こうたろう", "姫野 星奏 (ひめの せな", "新堂 彩音", "小鞠 ゆい", "四條 凛香", "小鞠 愛美 (こまり あゆみ"):
@@ -56,6 +60,34 @@ def test_user_profiles_add_and_replace(tmp_path, monkeypatch):
     assert profiles["mine"] == {"id": "mine", "title": "My Game", "notes": "Hero: 太郎"}
     assert profiles["anemoi"]["title"] == "anemoi (mine)" and "relief" in profiles
     assert "broken" not in profiles and "custom" not in profiles
+
+
+def test_narrators_follow_the_scene_and_line():
+    s = config.Settings(game_profile="spss")
+    line = {"kind": "text", "name": "", "text": "……", "scene": 2, "line_no": 562, "game": "spss"}
+    assert s.narrator(line) == "しろは"
+    assert s.narrator({**line, "line_no": 563}) == "羽依里"
+    assert s.narrator({**line, "line_no": 3}) == ""  # before the first entry
+    assert s.narrator({**line, "scene": 10, "line_no": 84}) == "third person"
+    assert s.narrator({**line, "scene": 10, "line_no": 85}) == "小鳩"
+    assert s.narrator({**line, "scene": -1, "line_no": -1}) == ""
+    assert s.narrator({**line, "name": "蒼"}) == ""  # dialogue
+    assert s.narrator({**line, "game": "anemoi"}) == ""  # filed under another game
+    assert config.Settings(game_profile="anemoi").narrator(line) == ""
+    line["narrator"] = "蒼"
+    assert "(narration by 蒼) ……" in line_prompt(line, [])
+    assert "(narration) ……" in line_prompt({**line, "narrator": ""}, [])
+
+
+def test_narrators_match_the_translators_profile():
+    path = config.PROFILES_DIR.parents[2] / "profiles" / "spss.ini"
+    text = path.read_text(encoding="utf-8")
+    pairs = lambda section: dict(
+        (p.strip() for p in l.split("=", 1)) for l in text.split(f"[{section}]\n")[1].split("\n[")[0].splitlines()
+        if "=" in l and not l.startswith("#"))
+    names = pairs("names")
+    tutor = config.game_profiles()["spss"]["narrators"]
+    assert {k: names.get(v, v) for k, v in tutor.items()} == pairs("narrators")
 
 
 def test_saved_settings_keep_edited_notes(tmp_path, monkeypatch):

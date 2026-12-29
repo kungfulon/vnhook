@@ -59,7 +59,7 @@ std::string hook_default(const std::map<std::string, std::string>& installed, co
 // Where each game's panel sits unless set (just above its message window).
 float game_overlay_y(const Game& g) {
     static const std::map<std::string, float> ys = {
-        {"anemoi", 0.70f}, {"relief", 0.65f}, {"aokana", 0.67f}, {"sprb", 0.70f}, {"koikake", 0.72f}};
+        {"anemoi", 0.70f}, {"relief", 0.65f}, {"aokana", 0.67f}, {"sprb", 0.70f}, {"spss", 0.70f}, {"koikake", 0.72f}};
     auto it = ys.find(g.preset);
     return it == ys.end() ? 0.70f : it->second;
 }

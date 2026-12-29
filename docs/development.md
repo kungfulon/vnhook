@@ -41,7 +41,7 @@ src/launcher/   vnhook-launcher, the game library (Dear ImGui):
                 system.h        processes, dialogs, paths: system_win32.cpp, system_posix.cpp
                 app.*, widgets.*, images.*   the window's contents
                 main_win32.cpp  Win32 + Direct3D 11; main_glfw.cpp GLFW + OpenGL 3
-profiles/       per-game prompt + glossary (anemoi.ini, relief.ini, koikake.ini; the games with an official English need none)
+profiles/       per-game prompt + glossary (anemoi.ini, relief.ini, spss.ini, koikake.ini; the games with an official English need none)
 config/         default vnhook.ini / vnhook-translate.ini, the package's README.txt
 tools/          play scripts, package-windows.ps1, make_icon.py (the launcher's icon)
 ```

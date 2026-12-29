@@ -25,6 +25,10 @@ const std::vector<Preset>& presets() {
          true, false, nullptr,
          "A 64-bit game. The panel shows the official English while the game shows Japanese, and the Japanese "
          "while it shows English; it follows the game's left+right click switch."},
+        {"spss", "Summer Pockets Sunnyside Stories", "SiglusEngine.exe", "sunnyside", 0, "SiglusEngine", 32, false,
+         true, false, "spss.ini",
+         "Key/VISUAL ARTS. Lines go to the translator, with the cast, the official English's terms and who "
+         "narrates each of the 16 stories."},
         {"koikake", "Koi x Shin Ai Kanojo", "koikake.exe", nullptr, 0, "PAL", 32, false, true, true, "koikake.ini",
          "The DMM download edition. On Windows set to a language other than Japanese the game needs the hook "
          "before its first line, so vnhook starts it."},

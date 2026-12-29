@@ -130,7 +130,8 @@ quota, so only do this on a network you trust.
   who narrates, and the cast with readings of their names and how they speak.
   Every [supported game](../games.md) has one (`vnlearn/profiles/*.toml`, spoiler-free).
   For another game, choose **Custom** and write the notes there, or add a
-  `learn/data/profiles/<name>.toml` with a `title` and `notes`. Such a file can
+  `learn/data/profiles/<name>.toml` with a `title` and `notes` (and
+  [`[narrators]`](../translation.md#several-narrators) if the narrator changes). Such a file can
   also replace a built-in profile of the same name.
 * **Claude Code model:** `sonnet` by default; `opus` gives deeper explanations,
   `haiku` is faster.

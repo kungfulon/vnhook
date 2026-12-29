@@ -8,11 +8,13 @@
 | Senren＊Banka (Steam) | KiriKiri Z (Yuzusoft's scene files) | the game's official translation, which the game shows with the Japanese |
 | Riddle Joker (Steam) | KiriKiri Z (Yuzusoft's scene files) | the same as Senren＊Banka |
 | Summer Pockets REFLECTION BLUE (Steam) | LUCA System, 64-bit | the game's official translation, in the overlay beside the Japanese |
+| Summer Pockets Sunnyside Stories | SiglusEngine 1.1.142.1 | LLM translation in the overlay |
 | 恋×シンアイ彼女 (Koi x Shin Ai Kanojo, DMM download) | AMUSE CRAFT's PAL | LLM translation in the overlay |
 
 vnlearn works with all of them and has a game profile for each, so its tutor
 knows the setting and the cast. Aokana, the Yuzusoft games, Summer Pockets
-REFLECTION BLUE and Koi x Shin Ai Kanojo were tested on Windows only.
+REFLECTION BLUE, Sunnyside Stories and Koi x Shin Ai Kanojo were tested on
+Windows only.
 
 The hook recognizes engines, not titles, so other games may work too. Other
 SiglusEngine builds are located by byte signatures. Other KiriKiri games work
@@ -70,6 +72,20 @@ English; it follows the game's left+right click switch. The opening
 narration and a few other lines outside the message window aren't captured
 (see [Limitations](limitations.md)).
 How the hook works: [Summer Pockets REFLECTION BLUE](engines/luca.md).
+
+## Summer Pockets Sunnyside Stories
+
+Key/VISUAL ARTS, 2026. Sixteen short stories around Summer Pockets, without
+menu choices. Despite the name it has nothing in common with REFLECTION BLUE's
+engine: it is a 32-bit SiglusEngine game like anemoi and uses the normal build.
+There is no official English, so lines go to the translator:
+`vnhook-inject`, then `vnhook-translate --profile profiles/spss.ini`; or
+`tools\play-windows.cmd -Game spss` for a running game, or with `-Exe PATH`.
+Each story is told by another character, and the chapter's title character
+isn't always the one. The profile's [`[narrators]`](translation.md#several-narrators)
+tells the translator and vnlearn's tutor who "I" is. Names and terms follow
+REFLECTION BLUE's official English. Tested on Windows only.
+How the hook works: [SiglusEngine](engines/siglusengine.md).
 
 ## Koi x Shin Ai Kanojo
 
