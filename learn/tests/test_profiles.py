@@ -23,6 +23,10 @@ def test_builtin_profiles_name_the_cast_with_readings():
     assert riddlejoker["title"].startswith("Riddle Joker")
     for name in ("在原 暁 (ありはら さとる", "在原 七海 (ありはら ななみ", "三司 あやせ", "式部 茉優", "二条院 羽月", "壬生 千咲"):
         assert name in riddlejoker["notes"]
+    oppai = profiles["oppai"]
+    assert oppai["title"].startswith("OPPAI Academy")
+    for name in ("匠 炎厨矢 (たくみ かずや", "天使 英玲奈 (あまつか えれな", "雪乃小路 みぞれ", "カシュニア", "Phee Kissthermite"):
+        assert name in oppai["notes"]
     sprb = profiles["sprb"]
     assert sprb["title"].startswith("Summer Pockets REFLECTION BLUE")
     for name in ("鷹原 羽依里 (たかはら はいり", "鳴瀬 しろは (なるせ しろは", "空門 蒼", "久島 鴎", "紬・ヴェンダース", "加藤 うみ"):

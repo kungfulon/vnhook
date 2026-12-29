@@ -200,6 +200,9 @@ TEST(game_folder_inspection) {
 TEST(presets_are_found_by_steam_id_and_program) {
     const Preset* p = find_preset_by_steam(3418570);
     CHECK(p && std::string(p->id) == "sprb" && p->bits == 64 && p->official_english);
+    p = find_preset_by_steam(1590600);
+    CHECK(p && p == find_preset("oppai") && p->official_english && !p->overlay);
+    CHECK(find_preset_by_program("hmaho.exe", "C:/Games/x") == p);
     CHECK(!find_preset_by_steam(0));
     CHECK(find_preset_by_program("KOIKAKE.EXE", "D:/Games/whatever") == find_preset("koikake"));
     // SiglusEngine.exe is every SiglusEngine game: the folder tells which.

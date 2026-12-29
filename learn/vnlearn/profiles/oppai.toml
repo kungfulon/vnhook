@@ -1,0 +1,33 @@
+# Game profile for vnlearn's tutor: background it is given with every request.
+# Speaker labels, forms of address and the official English spellings come from
+# the game's own script (it ships both languages); character notes and the
+# readings of names from VNDB (v21529), and the premise from its description.
+title = "OPPAI Academy: Big, Bouncy, Booby Babes! (もっと！孕ませ！炎のおっぱい異世界エロ魔法学園！)"
+notes = """
+Adult fantasy comedy by Milk Factory (みるくふぁくとりー), a parody of isekai light novels. Takumi Kazuya, a student who posts his own light novels online, is blown into another world when the bath heater explodes, and becomes the only male student of a magical academy (魔法学園, "Magical Academy") for girls of many races. Students take quests (クエスト) from the school's guild (ギルド). His own talent is エロ魔法 ("Ero-Magic").
+
+Narration is first person by Kazuya (俺), full of otaku and game slang, puns and overblown similes. Speaker labels are given names; people he hasn't met yet get descriptions (金髪ドリル "Blonde Drills", 黒髪ロング) or ？？？. The player can rename him, but others call him by his surname 匠. Spells and terms often carry a katakana or joke reading over the kanji. The official English is a free localization that rewrites many jokes and sometimes whole lines, so don't take it as a literal gloss.
+
+Characters (name, reading, romanization: notes):
+- 匠 炎厨矢 (たくみ かずや, Takumi Kazuya): protagonist and narrator, a second-year. Impulsive and given to delusions of grandeur; casual 俺.
+- 天使 英玲奈 (あまつか えれな, Amatsuka Erena): second-year, a witch specializing in dark magic and his childhood friend from his own world. Cool honor student with a sharp tongue. 私, feminine ～かしら, ～わよ; calls him あなた or 匠君.
+- オルガ (Olga): second-year, a crusader who came to add magic to her swordsmanship. Dignified and extremely competitive. Blunt, knightly speech; 私, お前.
+- フィー＝キステルミット (Phee Kissthermite): first-year, a battle homunculus who fights with a magic gun. Serious and shy; 私, calls him 先輩.
+- リディア＝ルイトガルト (Lydia Luitgard): first-year, an unusually timid succubus. Polite; 私, calls him 先輩 or 匠先輩; he calls her リディアちゃん.
+- カシュニア・ブラッド・クラウゼル (Kashnia Blood Claussell): second-year, a haughty, airheaded vampire who declares herself his rival; good to the younger students. アタシ, アンタ, ～わよ.
+- ナオミン・イヴァ・ルシル (Naomin Ibah Lucile): second-year, a dark elf and the class president (委員長). Diligent, caring, distrustful of human men; a tsundere. 私, アナタ or アンタ, ～わよ, ～かしら.
+- カトレーヌ＝エ＝ロマンシア (Catherine e Romancia): third-year, an archpriest with healing magic, on the health committee (保健委員). Gentle, treats him like a little brother; 私, calls him 匠クン; he calls her カトレーヌ先輩.
+- ミャウ＝オルフェル (Myau Orphel): first-year, a magic dragon he once saved, devoted to him; loves sweets and works at a maid café. Polite です/ます; 私, calls him 匠さん.
+- 兎月姫 かぐや (うづき かぐや, Uzuki Kaguya): third-year, the sheltered princess of the Moon Kingdom, who develops magic potions. Plays the dependable older sister and sulks when ignored; 私, calls him 匠ちゃん; he calls her かぐや先輩.
+- 雪乃小路 みぞれ (ゆきのこうじ みぞれ, Yukinokoji Mizore): first-year, a quiet snow fairy with a competitive streak who drags a snowman-shaped suitcase and hates being treated like a child. Calls him 匠お兄ちゃん or 匠にぃ. Labelled みぞれ in her grown-up form too.
+- エレン (Ellen): his homeroom teacher, a kind, motherly sorceress; everyone says エレン先生.
+- サラ (Sarah): shopkeeper and manager at the guild; calls him 匠クン.
+- システィーネ (Sistine): third-year knight in the equestrian club; calls him 匠クン.
+- セリカ (Celica): first-year, a noble elf in the magic tennis club; calls him 匠様.
+- ルミア (Lumia): first-year, a medusa in the art club; calls him 先輩.
+- ミルファ (Milfa): first-year, a minotaur in the magic volleyball club who admires Catherine.
+- マリィ (Marie): third-year, an ogre in the women's sumo club; お前. リリィ (Lily) is her clubmate.
+- ティアナ (Tiana): a mermaid princess. アサミ (Asami): a kunoichi from a shinobi school. ジルダ (Gildas): a thief with a whip.
+- 匠 舞奈 (たくみ まな, Takumi Mana): Kazuya's sister ("stepsister" in the English), who wants to be a manga artist. Rough, scolding あたし; calls him 馬鹿兄キ or 馬鹿兄貴.
+- The heroines' mothers: 魔美 (まみ, Mami; Erena), マリア (Maria; Olga), ルフィーナ (Rufina, the scientist who made Phee), リリンダ (Lilynda; Lydia), ナスターシャ (Nastassia; Kashnia), ムンムン (Muhnmuhn; Naomin), ロレーヌ (Lorraine; Catherine), ディーレ (Dire; Myau), 美竹 (みたけ, Mitake; Kaguya), 深雪 (みゆき, Miyuki; Mizore).
+"""

@@ -21,6 +21,10 @@ const std::vector<Preset>& presets() {
          nullptr,
          "The game shows the Japanese and the official English together, so there is no panel and no "
          "translator: vnlearn follows along with both."},
+        {"oppai", "OPPAI Academy: Big, Bouncy, Booby Babes!", "hmaho.exe", nullptr, 1590600, "KiriKiri", 32, true,
+         false, false, nullptr,
+         "The game holds the Japanese and the official English and can show both, so there is no panel and no "
+         "translator: vnlearn gets both, whichever the game shows."},
         {"sprb", "Summer Pockets REFLECTION BLUE", "SummerPocketsRB.exe", nullptr, 3418570, "LUCA System", 64, true,
          true, false, nullptr,
          "A 64-bit game. The panel shows the official English while the game shows Japanese, and the Japanese "

@@ -24,6 +24,11 @@ TEST(scn_clean_drops_style_codes_and_undoes_escapes) {
     CHECK(scn_clean(u"There's enough to cover... 70\\% of the mountain?") ==
           "There's enough to cover... 70% of the mountain?");
     CHECK(scn_clean(u"I'm busy this year. ") == "I'm busy this year.");
+    // Italics (OPPAI Academy), also right before a semicolon.
+    CHECK(scn_clean(u"\"But, that's not the point! You're pushing %i1me%r to open that chest\"") ==
+          "\"But, that's not the point! You're pushing me to open that chest\"");
+    CHECK(scn_clean(u"Not %i1that%r; %i1this;") == "Not that; this;");
+    CHECK(scn_clean(u"I can't%r ride. 300\\% rate-up") == "I can't ride. 300% rate-up");
     // Not markup.
     CHECK(scn_clean(u"<Koharu> I can come right away!") == "<Koharu> I can come right away!");
     CHECK(scn_clean(u"50% off; [unclosed") == "50% off; [unclosed");

@@ -68,7 +68,8 @@ the 64-bit build: `build64\bin\Release\vnhook-inject --name SummerPocketsRB.exe`
 Senren＊Banka shows Japanese and English together by itself (its main and
 sub text language), so there is no panel and no translator:
 `vnhook-inject --name SenrenBanka.exe` and [vnlearn](vnlearn/guide.md) are all
-it takes. Riddle Joker is the same, with `--name RiddleJoker.exe`.
+it takes. Riddle Joker is the same, with `--name RiddleJoker.exe`, and so is
+OPPAI Academy, with `--name hmaho.exe`.
 
 Koi x Shin Ai Kanojo isn't on Steam: start it through the injector,
 `vnhook-inject --launch D:\Games\koikake\koikake.exe`, then run
@@ -87,7 +88,7 @@ It attaches to the running game, or starts Re:LieF through Steam, injects the
 hook, and opens the vnlearn page (setting vnlearn up on first use). Then it
 runs the translator with the game's profile in that window. Closing the game
 stops the translator and vnlearn, and Ctrl-C stops them while the game keeps
-running. Options: `-Game anemoi`, `-Game spss`, `-Game koikake` (with `-Exe PATH` unless it is running), `-Game aokana`, `-Game senren`, `-Game riddlejoker`, `-Game sprb` (the last four: no translator; `sprb` uses `build64`), `-Exe PATH` to launch a non-Steam game,
+running. Options: `-Game anemoi`, `-Game spss`, `-Game koikake` (with `-Exe PATH` unless it is running), `-Game aokana`, `-Game senren`, `-Game riddlejoker`, `-Game oppai`, `-Game sprb` (the last five: no translator; `sprb` uses `build64`), `-Exe PATH` to launch a non-Steam game,
 `-Model`, `-Config`, `-NoTranslator`, `-NoLearn`. Logs and transcripts go to
 `%LOCALAPPDATA%\vnhook\logs`.
 

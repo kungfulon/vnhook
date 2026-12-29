@@ -7,12 +7,13 @@
 | Aokana - Four Rhythms Across the Blue (Steam) | Unity 2018.2 (Mono) | the game's official translation, in the overlay beside the Japanese |
 | Senren＊Banka (Steam) | KiriKiri Z (Yuzusoft's scene files) | the game's official translation, which the game shows with the Japanese |
 | Riddle Joker (Steam) | KiriKiri Z (Yuzusoft's scene files) | the same as Senren＊Banka |
+| OPPAI Academy: Big, Bouncy, Booby Babes! (Steam, adult) | KiriKiri Z (scene files, like Yuzusoft's) | the game's official translation, which the game can show with the Japanese |
 | Summer Pockets REFLECTION BLUE (Steam) | LUCA System, 64-bit | the game's official translation, in the overlay beside the Japanese |
 | Summer Pockets Sunnyside Stories | SiglusEngine 1.1.142.1 | LLM translation in the overlay |
 | 恋×シンアイ彼女 (Koi x Shin Ai Kanojo, DMM download) | AMUSE CRAFT's PAL | LLM translation in the overlay |
 
 vnlearn works with all of them and has a game profile for each, so its tutor
-knows the setting and the cast. Aokana, the Yuzusoft games, Summer Pockets
+knows the setting and the cast. Aokana, the Yuzusoft games, OPPAI Academy, Summer Pockets
 REFLECTION BLUE, Sunnyside Stories and Koi x Shin Ai Kanojo were tested on
 Windows only.
 
@@ -57,6 +58,18 @@ Japanese and the official English together (its main and sub text language),
 so there is no overlay and no translator: the hook hands both to vnlearn.
 `vnhook-inject --name SenrenBanka.exe` (or `RiddleJoker.exe`), or
 `tools\play-windows.cmd -Game senren` (or `-Game riddlejoker`).
+How the hook works: [KiriKiri](engines/kirikiri.md), "Yuzusoft's scene files".
+
+## OPPAI Academy: Big, Bouncy, Booby Babes!
+
+Milk Factory's adult game (もっと！孕ませ！炎のおっぱい異世界エロ魔法学園！),
+Steam app 1590600. The script holds Japanese, English and Chinese, and the
+game shows one or two of them (main and sub language in its options). The hook
+hands the Japanese with the official English to vnlearn whichever is on
+screen, so there is no overlay and no translator:
+`vnhook-inject --name hmaho.exe`, or `tools\play-windows.cmd -Game oppai`.
+In vnlearn, choose its game profile. The story has no choice menus; the quest
+screens aren't captured.
 How the hook works: [KiriKiri](engines/kirikiri.md), "Yuzusoft's scene files".
 
 ## Summer Pockets REFLECTION BLUE

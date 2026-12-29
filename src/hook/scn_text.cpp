@@ -47,8 +47,11 @@ size_t span_length(const std::u16string& s, size_t i, size_t chars) {
     return p - i;
 }
 
-// %;, %138;: the length of the code at s[i] == '%', or 0 if it isn't one.
+// %;, %138;, and italics (%i1 ... %r, which take no semicolon): the length of
+// the code at s[i] == '%', or 0 if it isn't one.
 size_t style_code_length(const std::u16string& s, size_t i) {
+    if (s.compare(i, 3, u"%i0") == 0 || s.compare(i, 3, u"%i1") == 0) return 3;
+    if (s.compare(i, 2, u"%r") == 0) return 2;
     for (size_t p = i + 1; p < s.size() && p - i <= kMaxStyleCode; ++p) {
         if (s[p] == u';') return p - i + 1;
         if (!(s[p] >= u'0' && s[p] <= u'9') && !(s[p] >= u'a' && s[p] <= u'z') && !(s[p] >= u'A' && s[p] <= u'Z')) {

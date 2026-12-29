@@ -12,6 +12,8 @@
   official English their lines go to the translator, and the overlay on
   their draw device is untested. Injected in the middle of a scene, the hook
   sends an empty `storage` until the story moves to another scene file.
+* OPPAI Academy: only the Steam version on Windows was tested. The speaker
+  label for the protagonist is always the default name, even if you rename him.
 * Aokana: only the Steam version (Unity, Mono, Direct3D 11) on Windows was
   tested. Other Unity games are detected as Unity, and then report that
   Aokana's script classes are missing.

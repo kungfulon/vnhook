@@ -85,3 +85,11 @@ without the separate display name, but the `msg` tag the scene player builds
 looks the same. They also hold unused copies of some menus whose English is
 `(Translate/en)` followed by the Japanese; the hook never passes such a
 placeholder on as the official English.
+
+OPPAI Academy (Milk Factory, Steam, `hmaho.exe`) uses the same framework,
+with `LanguageTags` `jp`, `en`, `cn`. Its files are named after their source
+(`sc_01.txt.scn`; the adult versions are `x_sc_….txt.scn` in `adult.xp3`), so
+`storage` ends in `.txt`. All 22,632 lines have English. That English marks
+italics with `%i1` … `%r`, which `scn_clean` drops; a few lines have a stray
+`%r`. The player can rename the protagonist, but the scenes only use the
+first name as a speaker label, and the hook hands out the default one.

@@ -10,6 +10,7 @@ the translator and vnlearn; Ctrl-C stops them and leaves the game running.
   tools\play-windows.cmd -Game senren        Senren*Banka through Steam: the game shows its own
                                              English, so no translator and no overlay
   tools\play-windows.cmd -Game riddlejoker   Riddle Joker through Steam, the same way
+  tools\play-windows.cmd -Game oppai         OPPAI Academy through Steam, the same way
   tools\play-windows.cmd -Game sprb          Summer Pockets REFLECTION BLUE through Steam: like
                                              Aokana, from the 64-bit build (build64)
   tools\play-windows.cmd -Game koikake -Exe D:\Games\koikake\koikake.exe
@@ -27,7 +28,7 @@ with the game's profile from profiles\. Logs and transcripts go to
 %LOCALAPPDATA%\vnhook\logs; the hook writes vnhook.log next to vnhook.dll.
 #>
 param(
-    [ValidateSet('relief', 'anemoi', 'aokana', 'senren', 'riddlejoker', 'sprb', 'spss', 'koikake')] [string] $Game = 'relief',
+    [ValidateSet('relief', 'anemoi', 'aokana', 'senren', 'riddlejoker', 'oppai', 'sprb', 'spss', 'koikake')] [string] $Game = 'relief',
     [string] $Exe,           # launch this program through the injector (not for Steam games)
     [string] $Model,         # translator --model
     [string] $Config,        # translator --config (another vnhook-translate.ini)
@@ -46,6 +47,7 @@ $games = @{
     aokana = @{ Process = 'Aokana'; SteamApp = 1044620; Profile = $null }
     senren = @{ Process = 'SenrenBanka'; SteamApp = 1144400; Profile = $null }
     riddlejoker = @{ Process = 'RiddleJoker'; SteamApp = 1277930; Profile = $null }
+    oppai = @{ Process = 'hmaho'; SteamApp = 1590600; Profile = $null }
     sprb = @{ Process = 'SummerPocketsRB'; SteamApp = 3418570; Profile = $null; Bits = 64 }
 }
 $preset = $games[$Game]
