@@ -36,7 +36,7 @@ namespace {
 
 using PresentFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, const RECT*, const RECT*, HWND, const RGNDATA*);
 constexpr int kPresentSlot = 17;  // IDirect3DDevice9::Present
-constexpr int kMaxTables = 8;
+constexpr int kMaxTables = 64;
 
 struct Vertex {
     float x, y, z, rhw, u, v;
@@ -228,10 +228,26 @@ VNHOOK_ALIGN_STACK HRESULT STDMETHODCALLTYPE hooked_present(IDirect3DDevice9* de
     return orig ? orig(dev, src, dst, wnd, dirty) : D3DERR_INVALIDCALL;
 }
 
+// Notes the vtable's own Present. A vtable that lost the hook keeps its first
+// one: what stands there now may be another overlay's hook that calls ours.
+bool remember_table(void** vt) {
+    const int n = g_table_count.load();
+    for (int i = 0; i < n; ++i) {
+        if (g_tables[i].vtable == vt) return true;
+    }
+    if (n == kMaxTables) return false;
+    g_tables[n] = {vt, reinterpret_cast<PresentFn>(vt[kPresentSlot])};
+    g_table_count.store(n + 1, std::memory_order_release);
+    return true;
+}
+
 // Patches Present in the vtable of whatever device the engine currently
-// holds. Polls so that a recreated device is picked up too.
+// holds. Polls so that a recreated device is picked up too, and one whose
+// vtable was restored: SiglusEngine games lose the hook that way many times in
+// a session.
 void attach_loop() {
     void* const hook = reinterpret_cast<void*>(&hooked_present);
+    bool told_full = false;
     for (;;) {
         // The slot may be a field of a heap object (KiriKiri's draw device).
         auto* dev = plat::readable(g_slot, sizeof(void*))
@@ -240,15 +256,16 @@ void attach_loop() {
         if (dev && plat::readable(dev, sizeof(void*))) {
             void** vt = *reinterpret_cast<void***>(dev);
             if (plat::readable(vt + kPresentSlot, sizeof(void*)) && vt[kPresentSlot] != hook) {
-                const int n = g_table_count.load();
-                if (n < kMaxTables) {
-                    g_tables[n] = {vt, reinterpret_cast<PresentFn>(vt[kPresentSlot])};
-                    g_table_count.store(n + 1, std::memory_order_release);
+                const int known = g_table_count.load();
+                if (remember_table(vt)) {
                     if (plat::patch_code(vt + kPresentSlot, &hook, sizeof(hook))) {
-                        log_line("overlay attached to the Direct3D 9 device");
+                        if (g_table_count.load() > known) log_line("overlay attached to the Direct3D 9 device");
                     } else {
                         log_line("overlay: cannot patch the device vtable");
                     }
+                } else if (!told_full) {
+                    told_full = true;
+                    log_line("overlay: too many Direct3D devices");
                 }
             }
         }
