@@ -135,7 +135,8 @@ three use the AI backend.
 
 `python -m vnlearn --host 0.0.0.0` serves the page to other devices, e.g. a
 tablet next to your screen. Anyone on that network can then spend your AI
-quota, so only do this on a network you trust.
+quota, so only do this on a network you trust. The launcher can use a vnlearn
+that runs on another computer: see [the launcher](../launcher.md#vnlearn).
 
 ## Settings worth knowing
 
@@ -174,5 +175,10 @@ quota, so only do this on a network you trust.
   [Gemini](../translation.md#gemini-free-tier) for the translator.
 
 Settings, the history, the cache and the deck live in `learn/data/`
-(`settings.json`, `vnlearn.db`). API keys stay in `settings.json` on your
+(`settings.json`, `vnlearn.db`), or `vnlearn\data` of the launcher's data folder
+when the launcher installed it. **Settings > Your data** exports the history,
+explanations, chats, deck and known words to one file, and imports one, to back
+them up or move them to another vnlearn. Importing replaces what is there (it
+doesn't merge), after saving it to `backups/` in the same folder; import that
+file to go back. API keys stay in `settings.json` on your
 machine; the browser only sees them masked.

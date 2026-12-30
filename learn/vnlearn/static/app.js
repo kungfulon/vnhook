@@ -20,6 +20,7 @@ const S = {
   detailLoaded: new Set(),
   revealed: new Set(),  // ids whose hidden official translation was shown
   settings: null,
+  importing: false,     // this tab is importing a data file
   profiles: new Map(),  // game profile id -> {id, title, notes}
 };
 
@@ -840,6 +841,8 @@ function connectEvents() {
       wordsChanged();
     } else if (ev.type === "deck") {
       loadDeck();
+    } else if (ev.type === "imported") {
+      if (!S.importing) location.replace(location.pathname);  // every id on the page is the old history's
     }
   };
   es.onerror = () => {
@@ -900,6 +903,40 @@ async function saveSettings(changes) {
   $("#backend-label").textContent = r.backend;
   fillSettings(r.settings);
   return r;
+}
+
+// --- export and import --------------------------------------------------------------------
+async function importData(file) {
+  const out = $("#import-result");
+  if (!confirm(`Replace the history, explanations, chats, deck and known words here with those in ${file.name}?\n\n` +
+    "What is here now is saved to data/backups first.")) return;
+  S.importing = true;
+  $("#btn-import").disabled = true;
+  out.innerHTML = `<span class="spinner"></span>Importing…`;
+  try {
+    const r = await fetch("/api/data/import", {
+      method: "POST", headers: { "Content-Type": "application/vnd.sqlite3" }, body: file,
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.detail || r.statusText);
+    try {
+      sessionStorage.setItem("imported", `Imported. Lines: ${d.lines}, cards: ${d.cards}, known words: ${d.known}.` +
+        (d.backup ? ` The previous data is in ${d.backup}` : ""));
+    } catch { /* private mode */ }
+    location.replace(location.pathname);
+  } catch (err) {
+    out.innerHTML = `<span class="error">${esc(err.message)}</span>`;
+    S.importing = false;
+    $("#btn-import").disabled = false;
+  }
+}
+
+function showImported() {
+  let msg = null;
+  try { msg = sessionStorage.getItem("imported"); sessionStorage.removeItem("imported"); } catch { /* private mode */ }
+  if (!msg) return;
+  $("#import-result").textContent = msg;
+  $('.tab[data-tab="settings"]').click();
 }
 
 // --- wiring ---------------------------------------------------------------------------------
@@ -1058,6 +1095,13 @@ function wire() {
     }
   };
 
+  $("#btn-import").onclick = () => $("#import-file").click();
+  $("#import-file").onchange = (e) => {
+    const file = e.target.files[0];
+    e.target.value = "";  // so that the same file can be chosen again
+    if (file) importData(file);
+  };
+
   document.addEventListener("keydown", (e) => {
     if (e.target.closest("input, textarea, select") || e.ctrlKey || e.altKey || e.metaKey) return;
     if (e.key === "/") { e.preventDefault(); openDict(); return; }
@@ -1090,6 +1134,7 @@ async function init() {
   else if (S.order.length) show(S.order[S.order.length - 1], { follow: true });
   connectEvents();
   loadDeck();
+  showImported();
 }
 
 init().catch((err) => toast(err.message, true));

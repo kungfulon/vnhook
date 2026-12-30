@@ -341,3 +341,30 @@ def test_phrases_page(env):
     assert top["key"] not in [c["key"] for c in hidden["chunks"]]
     client.post("/api/chunks/known", json={**ref, "known": False})
     assert client.get("/api/chunks").json()["chunks"][0]["known"] is False
+
+
+def test_export_and_import(env, tmp_path):
+    client, app, _, settings = env
+    settings.openai_api_key = "sk-secret-key"
+    feed(client, app, {"type": "text", "seq": 1, "name": "六花", "text": "おはようございます"})
+    r = client.get("/api/data/export")
+    assert r.status_code == 200 and "vnlearn-" in r.headers["content-disposition"]
+    exported = r.content
+    assert exported.startswith(b"SQLite format 3") and b"sk-secret-key" not in exported
+
+    feed(client, app, {"type": "text", "seq": 2, "name": "", "text": "二つ目"})
+    sqlite = {"Content-Type": "application/vnd.sqlite3"}
+    assert client.post("/api/data/import", content=exported).status_code == 415
+    assert client.post("/api/data/import", content=b"nonsense", headers=sqlite).status_code == 400
+    assert len(client.get("/api/lines").json()) == 2 and not (tmp_path / "backups").exists()
+
+    r = client.post("/api/data/import", content=exported, headers=sqlite).json()
+    assert r["lines"] == 1
+    assert [l["text"] for l in client.get("/api/lines").json()] == ["おはようございます"]
+    # An update of the line on screen then isn't taken for one of an imported line.
+    feed(client, app, {"type": "text", "seq": 3, "name": "", "text": "二つ目、続き", "update": True})
+    assert [l["text"] for l in client.get("/api/lines").json()] == ["おはようございます", "二つ目、続き"]
+    # The backup brings the earlier data back.
+    backup = Path(r["backup"])
+    assert backup.parent == tmp_path / "backups"
+    assert client.post("/api/data/import", content=backup.read_bytes(), headers=sqlite).json()["lines"] == 2

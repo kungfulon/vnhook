@@ -5,12 +5,15 @@ import asyncio
 import contextlib
 import json
 import re
+import tempfile
+import time
 from pathlib import Path
 from typing import Callable
 
-from fastapi import Body, FastAPI, HTTPException
+from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.background import BackgroundTask
 
 from . import config
 from .chunks import GRAMMAR_MEANING, KINDS, find_chunks
@@ -19,12 +22,13 @@ from .feed import run_feed
 from .hanviet import HanViet
 from .llm import Backend, LLMError, make_backend
 from .nlp import COUNT_VERSION, Analyzer, counted_words, has_kanji, strip_game_ruby
-from .store import Store
+from .store import Store, read_export
 from .tutor import Tutor
 
 STATIC = Path(__file__).resolve().parent / "static"
 # Without it, browsers reuse a script for hours by their own heuristics, so an
 # updated vnlearn would run against a stale app.js. Revalidating costs a 304.
+DB_TYPE = "application/vnd.sqlite3"
 NO_CACHE = {"Cache-Control": "no-cache"}
 
 
@@ -446,6 +450,44 @@ def create_app(settings: config.Settings | None = None, store: Store | None = No
     async def export_deck():
         return PlainTextResponse(store.deck_tsv(), media_type="text/tab-separated-values; charset=utf-8",
                                  headers={"Content-Disposition": 'attachment; filename="vnlearn-deck.tsv"'})
+
+    # --- everything kept: export and import (settings, with the API keys, stay out) ---
+    @app.get("/api/data/export")
+    async def export_data():
+        folder = tempfile.TemporaryDirectory(prefix="vnlearn-")
+        path = Path(folder.name) / "export.db"
+        await asyncio.to_thread(store.export, path)
+        return FileResponse(path, media_type=DB_TYPE, filename=time.strftime("vnlearn-%Y%m%d-%H%M%S.db"),
+                            background=BackgroundTask(folder.cleanup))
+
+    @app.post("/api/data/import")
+    async def import_data(request: Request):
+        """Replaces everything kept with an exported file's, sent as the body.
+        What was there is exported to data/backups/ first."""
+        # A type that a page of another site can't send without being refused.
+        if request.headers.get("content-type") != DB_TYPE:
+            raise HTTPException(415, f"send the file as {DB_TYPE}")
+        with tempfile.TemporaryDirectory(prefix="vnlearn-", ignore_cleanup_errors=True) as folder:
+            upload = Path(folder) / "upload.db"
+            with open(upload, "wb") as f:
+                async for chunk in request.stream():
+                    f.write(chunk)
+            try:
+                new = await asyncio.to_thread(read_export, upload, Path(folder) / "new.db")
+            except ValueError as e:
+                raise HTTPException(400, str(e))
+            try:
+                # From here on nothing else runs in between, so no line gets lost.
+                backup = None
+                if any(store.totals().values()):
+                    backup = config.DATA_DIR / "backups" / time.strftime("vnlearn-%Y%m%d-%H%M%S.db")
+                    store.export(backup)
+                store.replace_with(new)
+            finally:
+                new.close()
+        state["last_text_id"] = None  # an id in the old history
+        await broker.publish({"type": "imported"})
+        return {**store.totals(), "backup": str(backup) if backup else None}
 
     @app.get("/api/settings")
     async def get_settings():

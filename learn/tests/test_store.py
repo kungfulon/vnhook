@@ -1,4 +1,8 @@
-from vnlearn.store import Store, text_key
+import sqlite3
+
+import pytest
+
+from vnlearn.store import Store, read_export, text_key
 
 
 def test_lines_context_and_updates(tmp_path):
@@ -91,3 +95,56 @@ def test_word_counts(tmp_path):
     s.save_words({b: []}, 1)
     assert s.word_stats("g1")["words"] == 2
     assert [l["id"] for l in s.lines_to_count(2)] == [a, b, c, d]  # a new analysis counts every line again
+
+
+def test_export_and_import(tmp_path):
+    a = Store(tmp_path / "a.db")
+    line = a.add_line("text", "六花", "おはよう", game="anemoi")
+    a.add_chat(line, "user", "why?")
+    a.add_card("お早う", "おはよう", "good morning", "おはよう", line_id=line)
+    a.set_known(["早い"], True)
+    a.set_chunk_known("phrase", "気がする", True)
+    a.save_explanation("k", "line", "Fake", {"translation": "Good morning."})
+    a.export(tmp_path / "out" / "a.db")
+
+    b = Store(tmp_path / "b.db")
+    b.add_line("text", "", "gone")
+    new = read_export(tmp_path / "out" / "a.db", tmp_path / "new.db")
+    b.replace_with(new)
+    new.close()
+    assert b.recent_lines() == a.recent_lines() and b.deck() == a.deck() and b.known() == {"早い"}
+    assert b.chat(line)[0]["content"] == "why?" and b.explanation("k") == a.explanation("k")
+    b.add_line("text", "", "still works")
+    b.close()
+    assert [l["text"] for l in Store(tmp_path / "b.db").recent_lines()] == ["おはよう", "still works"]
+
+
+def test_import_older_and_foreign_files(tmp_path):
+    old = sqlite3.connect(tmp_path / "old.db")
+    old.executescript("""
+        CREATE TABLE line(id INTEGER PRIMARY KEY, seq INTEGER, kind TEXT, name TEXT, text TEXT, scene INTEGER,
+                          line_no INTEGER, created REAL);
+        CREATE TABLE explanation(key TEXT PRIMARY KEY, kind TEXT, backend TEXT, result TEXT, created REAL);
+        CREATE TABLE chat(id INTEGER PRIMARY KEY, line_id INTEGER, role TEXT, content TEXT, backend TEXT, created REAL);
+        CREATE TABLE deck(id INTEGER PRIMARY KEY, word TEXT, reading TEXT, meaning TEXT, sentence TEXT,
+                          translation TEXT, note TEXT, line_id INTEGER, created REAL);
+        CREATE TABLE known(lemma TEXT PRIMARY KEY, created REAL);
+        CREATE TABLE extra(x);
+        CREATE TRIGGER t AFTER INSERT ON line BEGIN DELETE FROM deck; END;
+        INSERT INTO line VALUES(7, 1, 'text', '', '古い', -1, -1, 0);""")
+    old.commit()
+    old.close()
+    s = read_export(tmp_path / "old.db", tmp_path / "n1.db")
+    assert s.line(7)["text"] == "古い" and s.line(7)["game"] == "" and s.lines_to_count(1)
+    assert not s._all("SELECT name FROM sqlite_master WHERE type='trigger' OR name='extra'")
+
+    (tmp_path / "text.db").write_text("hello")
+    other = sqlite3.connect(tmp_path / "other.db")
+    other.execute("CREATE TABLE line(x)")
+    other.close()
+    Store(tmp_path / "full.db").close()
+    whole = (tmp_path / "full.db").read_bytes()
+    (tmp_path / "cut.db").write_bytes(whole[:len(whole) // 2])
+    for i, name in enumerate(("text.db", "other.db", "cut.db")):
+        with pytest.raises(ValueError):
+            read_export(tmp_path / name, tmp_path / f"bad{i}.db")

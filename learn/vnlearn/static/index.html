@@ -232,6 +232,18 @@
       </div>
       <div class="row"><button class="primary">Save settings</button><span id="save-result" class="muted small"></span></div>
     </form>
+    <div class="card settings" id="data-box">
+      <h3>Your data</h3>
+      <p class="muted small">One file with the history, explanations, chats, deck and known words, to keep as a backup or
+        move to another vnlearn. Settings and API keys aren't in it. Importing replaces what is here; that is saved to
+        <code>data/backups</code> first.</p>
+      <div class="row">
+        <a class="ghost button" href="/api/data/export" download>Export…</a>
+        <button type="button" id="btn-import" class="ghost">Import…</button>
+        <input type="file" id="import-file" accept=".db" hidden>
+        <span id="import-result" class="muted small"></span>
+      </div>
+    </div>
   </section>
 </main>
 

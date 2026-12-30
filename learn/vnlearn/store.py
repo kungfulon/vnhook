@@ -9,6 +9,7 @@ import json
 import sqlite3
 import threading
 import time
+from contextlib import closing
 from pathlib import Path
 
 SCHEMA = """
@@ -61,6 +62,11 @@ occ AS (SELECT c.* FROM line_chunk c JOIN script s ON s.id = c.line_id WHERE c.k
 """
 
 
+TABLES = ("line", "explanation", "chat", "deck", "known", "line_word", "line_chunk", "chunk_chat", "known_chunk")
+# What the first release already had: a file without these isn't vnlearn's.
+FIRST_TABLES = {"line", "explanation", "chat", "deck", "known"}
+
+
 def text_key(*parts: str) -> str:
     return hashlib.sha1("\x1f".join(parts).encode("utf-8")).hexdigest()
 
@@ -79,6 +85,26 @@ class Store:
                     if name not in have:
                         self._con.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
             self._con.commit()
+
+    # --- export and import -----------------------------------------------------
+    def export(self, path: Path) -> None:
+        """Writes everything to a new database file at `path`, while in use."""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with closing(sqlite3.connect(path)) as out, self._lock:
+            self._con.backup(out)
+
+    def totals(self) -> dict[str, int]:
+        return self._all("SELECT (SELECT COUNT(*) FROM line) AS lines, (SELECT COUNT(*) FROM explanation) AS explanations, "
+                         "(SELECT COUNT(*) FROM deck) AS cards, (SELECT COUNT(*) FROM known) AS known")[0]
+
+    def replace_with(self, other: Store) -> None:
+        """Takes everything from `other` in place of what is here, in one transaction."""
+        with other._lock, self._lock:
+            other._con.backup(self._con)
+
+    def close(self) -> None:
+        with self._lock:
+            self._con.close()
 
     def _exec(self, sql: str, args: tuple = ()) -> sqlite3.Cursor:
         with self._lock:
@@ -296,3 +322,38 @@ class Store:
             self._exec("INSERT OR IGNORE INTO known_chunk VALUES(?,?,?)", (kind, key, time.time()))
         else:
             self._exec("DELETE FROM known_chunk WHERE kind=? AND key=?", (kind, key))
+
+
+def read_export(source: Path, path: Path) -> Store:
+    """A new store at `path` with the rows of an exported file (or a copy of a
+    vnlearn.db, from any version). Only the rows of vnlearn's own tables are
+    taken, not the file itself, so nothing else in it (triggers, views) comes
+    along. ValueError when it isn't a vnlearn database, or is damaged."""
+    with open(source, "rb") as f:
+        if f.read(16) != b"SQLite format 3\0":
+            raise ValueError("this isn't a vnlearn database file")
+    store = Store(path)
+    try:
+        with closing(sqlite3.connect(f"{source.resolve().as_uri()}?mode=ro", uri=True)) as src:
+            src.execute("PRAGMA trusted_schema=OFF")
+            have = {name for (name,) in src.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if not FIRST_TABLES <= have:
+                raise ValueError("this isn't a vnlearn database file")
+            if src.execute("PRAGMA quick_check(1)").fetchone()[0] != "ok":
+                raise ValueError("the file is damaged")
+            for table in TABLES:
+                if table not in have:
+                    continue
+                theirs = {r[1] for r in src.execute(f"PRAGMA table_info({table})")}
+                columns = ", ".join(r[1] for r in store._con.execute(f"PRAGMA table_info({table})") if r[1] in theirs)
+                marks = ",".join("?" * (columns.count(",") + 1))
+                store._con.executemany(f"INSERT INTO {table}({columns}) VALUES({marks})",
+                                       src.execute(f"SELECT {columns} FROM {table}"))
+            store._con.commit()
+    except sqlite3.Error as e:
+        store.close()
+        raise ValueError(f"the file can't be read: {e}") from e
+    except ValueError:
+        store.close()
+        raise
+    return store
