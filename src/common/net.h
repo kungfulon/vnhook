@@ -19,6 +19,11 @@ Socket accept_client(Socket listener);
 // `host` may be a name ("localhost") or an IPv4/IPv6 literal.
 Socket connect_tcp(const std::string& host, uint16_t port, std::string& err);
 void close_socket(Socket s);
+// Whether `host` names this computer itself (localhost, 127.x.x.x, ::1).
+bool is_loopback(const std::string& host);
+// This computer's IPv4 address on the way to host:port, as that side can reach
+// it; "" when it can't be told (not connected, or over IPv6).
+std::string local_address_towards(const std::string& host, uint16_t port);
 
 bool send_all(Socket s, const char* data, size_t len);
 inline bool send_all(Socket s, const std::string& d) { return send_all(s, d.data(), d.size()); }

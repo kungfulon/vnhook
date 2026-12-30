@@ -55,6 +55,8 @@ private:
     // vnlearn, which runs for as long as the launcher does once something
     // starts it (a game, the launcher opening, or the user).
     void start_learn(bool open_page, bool quiet = false);
+    void sync_learn();       // moves to the server Settings name, when that changed
+    bool learn_available();  // installed, or a server run elsewhere is set
     void learn_controls(const char* id);  // its state, with Start / Open / Stop
 
     // Sessions.

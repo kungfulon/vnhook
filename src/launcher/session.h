@@ -50,7 +50,8 @@ private:
 // runs, started on demand, when the launcher opens, or by a game, and left
 // running when the game closes, so its dictionary and the lines it kept stay
 // at hand. Its output goes to logs/vnlearn-<time>.log, and also to the
-// playing game's log. Safe to use from any thread.
+// playing game's log. Instead of running one it can use a server run elsewhere,
+// such as another computer's (connect). Safe to use from any thread.
 class LearnServer {
 public:
     enum class State { Off, Starting, Running, External, Failed };
@@ -62,6 +63,9 @@ public:
     // (then only the page opens, if asked). Returns at once. `open_page`
     // opens the page in the browser once it answers.
     void start(const sys::Command& run, int port, bool open_page);
+    // Uses the vnlearn at `url` (see learn_server()) instead of running one:
+    // External once it answers. Otherwise as start().
+    void connect(const std::string& url, bool open_page);
     // Waits up to `ms` for a start to finish (or `cancel`); true if it runs.
     bool wait_ready(int ms, const std::atomic<bool>* cancel = nullptr);
     void stop();  // a vnlearn that was running before (External) is left alone
@@ -73,18 +77,26 @@ public:
     bool busy() const { return state() == State::Starting; }
     int port() const { return port_.load(); }
     std::string url() const;
+    // The url given to connect(); "" when it runs, or would run, its own.
+    std::string remote_url() const;
     // Whether this run of the launcher opened the page already.
     bool page_opened() const { return page_opened_.load(); }
     void open_page();
 
     // vnlearn's own settings API: selects the game's tutor profile ("" keeps
-    // vnlearn's choice) and the port of the hook it follows.
-    void select_game(const std::string& profile, int hook_port);
+    // vnlearn's choice) and the port of the hook it follows. One on another
+    // computer that still looks for the hook on its own is given this
+    // computer's address, if `hook_host` lets it connect.
+    void select_game(const std::string& profile, const std::string& hook_host, int hook_port);
     // The playing game's log, which gets vnlearn's lines too; null for none.
     void set_mirror(std::shared_ptr<SessionLog> log);
 
 private:
+    struct Probe;  // asks a server whether it is vnlearn, on a thread of its own
+
+    void begin(const sys::Command& run, int port, const std::string& remote, bool open_page);
     void run_start(sys::Command run);
+    bool reach_remote(const std::string& url);
     void add(LogSource source, const std::string& text, bool error = false);
 
     std::string data_dir_;
@@ -96,8 +108,11 @@ private:
     std::thread starter_;
     std::atomic<State> state_{State::Off};
     std::atomic<int> port_{8765};
+    mutable std::mutex url_mu_;  // remote_
+    std::string remote_;
     std::atomic<bool> open_when_ready_{false}, page_opened_{false}, cancel_{false};
     std::chrono::steady_clock::time_point next_check_{};  // poll()'s, for an External one
+    std::shared_ptr<Probe> probe_;                        // poll()'s, for a remote one
 };
 
 class Session {
@@ -158,5 +173,10 @@ private:
 };
 
 const char* log_source_name(LogSource s);
+
+// The hook address to give a vnlearn on another computer, which looks for the
+// hook at `follows` now; "" to leave that. `listens` is what the hook listens
+// on, `own` this computer's address as the other one sees it ("" if unknown).
+std::string hook_address_for(const std::string& follows, const std::string& listens, const std::string& own);
 
 } // namespace vnhook::launcher

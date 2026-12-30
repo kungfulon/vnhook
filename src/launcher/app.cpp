@@ -383,7 +383,7 @@ void App::play(const std::string& id) {
         lib_.settings.libre_url.empty() && !installed(Extra::Libre))
         missing(Extra::Libre, "without translation");
     if (lib_.settings.learn_requested && learn_enabled(*g, lib_.settings) && is_learn_dir(comps_.learn) &&
-        !installed(Extra::Learn))
+        !learn_available())
         missing(Extra::Learn, "without vnlearn");
     if (!session_->start()) {
         notify(session_->status(), true);
@@ -396,9 +396,17 @@ void App::start_learn(bool open_page, bool quiet) {
         if (open_page) learn_->open_page();
         return;
     }
+    std::string url, why;
+    if (!learn_server(lib_.settings, url, why)) {
+        if (!quiet) notify("vnlearn's server address in Settings isn't valid: " + why, true);
+        return;
+    }
+    if (!url.empty()) {
+        learn_->connect(url, open_page);
+        return;
+    }
     refresh_components();
     sys::Command cmd;
-    std::string why;
     if (!learn_command(extras_input(), cmd, why)) {
         if (!quiet) notify("vnlearn can't start: " + why, true);
         return;
@@ -406,7 +414,21 @@ void App::start_learn(bool open_page, bool quiet) {
     learn_->start(cmd, lib_.settings.learn_port, open_page);
 }
 
+bool App::learn_available() {
+    return !lib_.settings.learn_url.empty() || installed(Extra::Learn);
+}
+
+void App::sync_learn() {
+    // Not while the address is being typed.
+    if (ImGui::IsAnyItemActive() || !(learn_->running() || learn_->busy())) return;
+    std::string url, err;
+    if (!learn_server(lib_.settings, url, err) || url == learn_->remote_url()) return;
+    learn_->stop();
+    start_learn(false, true);
+}
+
 void App::learn_controls(const char* id) {
+    const bool remote = !lib_.settings.learn_url.empty();
     ImGui::PushID(id);
     switch (learn_->state()) {
     case LearnServer::State::Starting:
@@ -423,14 +445,17 @@ void App::learn_controls(const char* id) {
             ImGui::SetItemTooltip("Closes vnlearn. Its history and deck are kept; it starts again with a game.");
         } else {
             ImGui::SameLine(0, em());
-            ui::text_dim("(started outside the launcher)");
+            ui::text_dim(remote ? "(the server set in Settings)" : "(started outside the launcher)");
         }
         break;
     default:
-        ui::text_dim(learn_->state() == LearnServer::State::Failed ? "Stopped (see the log)" : "Not running");
+        if (remote)
+            ui::text_dim(learn_->state() == LearnServer::State::Failed ? "Not reached (see the log)" : "Not connected");
+        else
+            ui::text_dim(learn_->state() == LearnServer::State::Failed ? "Stopped (see the log)" : "Not running");
         ImGui::SameLine(0, em());
-        ImGui::BeginDisabled(!installed(Extra::Learn));
-        if (ImGui::SmallButton("Start")) start_learn(true);
+        ImGui::BeginDisabled(!learn_available());
+        if (ImGui::SmallButton(remote ? "Connect" : "Start")) start_learn(true);
         ImGui::EndDisabled();
         break;
     }
@@ -476,6 +501,7 @@ void App::frame() {
     poll_session();
     poll_discord();
     learn_->poll();
+    sync_learn();
     poll_installs();
     install_drawn_ = false;
     if (save_due_ > 0 && ImGui::GetTime() >= save_due_) save_now();
@@ -726,7 +752,7 @@ void App::draw_home() {
                                  "though less well.");
             install_offer(Extra::Libre);
         }
-        if (is_learn_dir(comps_.learn) && !installed(Extra::Learn)) {
+        if (is_learn_dir(comps_.learn) && !learn_available()) {
             ImGui::Spacing();
             ImGui::Spacing();
             ImGui::SeparatorText("Optional: vnlearn");
@@ -1206,6 +1232,11 @@ void App::draw_tab_overlay(Game& g) {
         ui::form_section("Connection");
         changed |= ui::setting_int("Port", g.hook, "port", std::atoi(def("port").c_str()), 1024, 65535,
                                    "Where the hook serves the text feed. The translator and vnlearn follow it.");
+        changed |= ui::setting_choice("Reachable from", g.hook, "host", def("host").empty() ? "127.0.0.1" : def("host"),
+                                      {{"127.0.0.1", "This computer only"}, {"0.0.0.0", "The whole network"}},
+                                      "The whole network: for a vnlearn on another computer. Anyone on that network can "
+                                      "then read the game's text and write in its panel, so only on one you trust. "
+                                      "Windows may ask to let the game through its firewall.");
         ui::end_form();
     }
     ImGui::Dummy(ImVec2(0, em() * 0.5f));
@@ -1434,7 +1465,7 @@ void App::draw_tab_learn(Game& g) {
     ui::text_wrapped_dim("vnlearn follows the game in your browser: each line with furigana, a dictionary and an "
                          "AI tutor that explains the grammar.");
     ImGui::Spacing();
-    if (is_learn_dir(comps_.learn) && !installed(Extra::Learn)) {
+    if (is_learn_dir(comps_.learn) && !learn_available()) {
         install_offer(Extra::Learn);
         ImGui::Spacing();
     }
@@ -1475,8 +1506,9 @@ void App::draw_tab_learn(Game& g) {
         ui::form_label("Now", "vnlearn keeps running after the game closes, until the launcher quits, so its "
                               "dictionary and the lines it kept stay at hand.");
         learn_controls("##tablearn");
-        ui::form_label("Installed");
-        if (!is_learn_dir(comps_.learn)) ui::text_colored(color::kWarn, "vnlearn wasn't found: set its folder in Settings.");
+        ui::form_label(lib_.settings.learn_url.empty() ? "Installed" : "Server");
+        if (!lib_.settings.learn_url.empty()) ui::text_dim((lib_.settings.learn_url + " (from Settings)").c_str());
+        else if (!is_learn_dir(comps_.learn)) ui::text_colored(color::kWarn, "vnlearn wasn't found: set its folder in Settings.");
         else if (!installed(Extra::Learn)) ui::text_dim("No (optional)");
         else {
             const PySetup ls = learn_setup(extras_input());
@@ -1677,16 +1709,18 @@ void App::draw_status_bar(float height) {
         (lib_.settings.engine == "libretranslate" || requested(Extra::Libre) || installing(Extra::Libre) ||
          installed(Extra::Libre)))
         extra_item(Extra::Libre, short_path(fs::join(data_dir_, "libretranslate")));
-    if (!is_learn_dir(comps_.learn)) {
+    const bool learn_remote = !lib_.settings.learn_url.empty();
+    if (!learn_remote && !is_learn_dir(comps_.learn)) {
         item("vnlearn", false, "not found");
-    } else if (installed(Extra::Learn) && !installing(Extra::Learn)) {
+    } else if (learn_remote || (installed(Extra::Learn) && !installing(Extra::Learn))) {
         // Running or not; a click opens its page, starting it first if needed.
         const bool on = learn_->running();
         ui::text_colored(on ? color::kGood : color::kDim, on ? "\xE2\x97\x8F" : "\xE2\x97\x8B");
         ImGui::SameLine(0, em() * 0.3f);
-        ui::text_dim(learn_->busy() ? "vnlearn: starting" : "vnlearn");
+        ui::text_dim(!learn_->busy() ? "vnlearn" : learn_remote ? "vnlearn: connecting" : "vnlearn: starting");
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("%s", on ? ("Running at " + learn_->url() + ": click to open it").c_str()
+                                       : learn_remote ? "Not connected: click to connect to it and open its page"
                                        : "Not running: click to start it and open its page");
         if (ImGui::IsItemClicked()) start_learn(true);
         ImGui::SameLine(0, em() * 1.1f);
@@ -1914,6 +1948,18 @@ void App::draw_settings() {
 
         ui::form_section("vnlearn");
         const bool learn_ready = installed(Extra::Learn);
+        ui::form_label("Server", "Empty: the one installed here, started by the launcher. Or a vnlearn running "
+                                 "elsewhere, such as on another computer, e.g. http://192.168.1.20:8765; the launcher "
+                                 "only connects to it. That computer must reach the hook too: see a game's Overlay "
+                                 "tab > Connection > Reachable from.");
+        changed |= ui::input_text("##learnurl", s.learn_url, "the one installed here");
+        {
+            std::string url, err;
+            if (!learn_server(s, url, err)) {
+                ui::form_label("");
+                ui::text_colored(color::kWarn, err.c_str());
+            }
+        }
         ui::form_label("Installed", "vnlearn is optional: a study companion in the browser. It needs Python 3.11 or "
                                     "newer, and about 360 MB for its packages and dictionaries.");
         if (!is_learn_dir(comps_.learn)) {
@@ -1940,8 +1986,8 @@ void App::draw_settings() {
         ui::form_label("Now", "Once started, vnlearn runs until the launcher quits: closing or stopping a game "
                               "leaves it open, with the game's lines and its dictionary.");
         learn_controls("##setlearn");
-        ImGui::BeginDisabled(!learn_ready);
-        ui::form_label("Start it with each game", "If it isn't running yet. A game's vnlearn tab can say otherwise.");
+        ImGui::BeginDisabled(!learn_available());
+        ui::form_label("Start it with each game", "If it isn't running yet; a server set above is connected to. A game's vnlearn tab can say otherwise.");
         changed |= ImGui::Checkbox("##learn", &s.learn);
         ui::form_label("Start it when the launcher opens", "Without opening its page: click vnlearn in the status "
                                                            "bar for that.");
@@ -1949,11 +1995,13 @@ void App::draw_settings() {
         ImGui::EndDisabled();
         ui::form_label("Open its page", "When a game starts vnlearn, once per launcher run.");
         changed |= ImGui::Checkbox("##open", &s.learn_open);
-        ui::form_label("Port");
+        ui::form_label("Port", "The installed one's.");
+        ImGui::BeginDisabled(!s.learn_url.empty());
         if (ImGui::InputInt("##lport", &s.learn_port)) {
             s.learn_port = std::clamp(s.learn_port, 1024, 65535);
             changed = true;
         }
+        ImGui::EndDisabled();
         ui::form_section("Python");
         ui::form_label("Python", "For installing vnlearn and LibreTranslate: Python 3.11 or newer. Empty: found by "
                                  "itself (uv, or python, py -3 or python3 from the PATH).");
@@ -2350,7 +2398,7 @@ int App::nag_extra() {
     }
     if (nag_hidden_) return -1;
     for (Extra e : order) {
-        if (!requested(e) || (e == Extra::Learn && !is_learn_dir(comps_.learn))) continue;
+        if (!requested(e) || (e == Extra::Learn && (!is_learn_dir(comps_.learn) || learn_available()))) continue;
         if (!installed(e)) return static_cast<int>(e);
     }
     return -1;

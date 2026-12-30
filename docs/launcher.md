@@ -82,6 +82,21 @@ these starts it:
 
 A vnlearn already running on its port (started by hand, say) is used as it
 is. The launcher doesn't close it.
+
+To use a vnlearn that runs somewhere else, such as on another computer, put its
+address in Settings > vnlearn > *Server* (`http://192.168.1.20:8765`). The
+launcher then connects to it instead of starting its own, so vnlearn needn't be
+installed here. For one on another computer:
+
+1. There, start it with `python -m vnlearn --host 0.0.0.0`.
+2. Here, set the game's Overlay tab > Connection > *Reachable from* to *The
+   whole network*, so that vnlearn can read the game's lines, and allow the
+   game through the firewall if Windows asks.
+
+PLAY then selects the game's tutor profile there and tells it where the hook is
+(a *Hook host* you set in that vnlearn yourself is kept). Neither side has a
+password, so only do this on a network you trust.
+
 What vnlearn prints goes to `logs/vnlearn-<time>.log`, and also to the
 playing game's Log tab.
 
@@ -184,7 +199,8 @@ default is what the installed `vnhook.ini` or `vnhook-translate.ini` says.
   picture, and for Wine its Wine program and prefix.
 * **Overlay**: the [panel](overlay.md) the hook draws (fonts, text size,
   width, position, opacity, the show/hide key, which language it shows), the
-  frame limiter, KAG macro names for other KiriKiri games, the hook's port.
+  frame limiter, KAG macro names for other KiriKiri games, the hook's port and
+  whether other computers can connect to it.
   These go to `sessions/<game>.ini` in the data folder; the injector hands that
   file to the hook (`--config`), which reads it over its `vnhook.ini`. They
   apply the next time the game starts.
@@ -198,7 +214,7 @@ default is what the installed `vnhook.ini` or `vnhook-translate.ini` says.
 **Settings** (the gear) holds what all games share: where the hook, translator,
 profiles and vnlearn are (found by themselves; see below), the default
 translation engine, the language model's server, model and key,
-LibreTranslate's installation, server and port, vnlearn's port, when it
+LibreTranslate's installation, server and port, vnlearn's server and port, when it
 starts and whether it opens its page, whether it is installed, the Python to install vnlearn and
 LibreTranslate with, [Discord](#discord), and on macOS and Linux the Wine
 program and prefix.

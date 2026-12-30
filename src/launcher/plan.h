@@ -43,6 +43,7 @@ struct Plan {
 
     // The game's own hook settings, written to hook_settings_path before injecting.
     std::string hook_settings, hook_settings_path;
+    std::string hook_host = "127.0.0.1";  // what the hook listens on
     uint16_t hook_port = 47100;
 
     // vnhook-inject, which stays until the game exits (--watch).
@@ -64,12 +65,18 @@ struct Plan {
     // The launcher's LearnServer runs it (or keeps the one already running):
     // it outlives the session.
     bool learn = false;
+    std::string learn_url;  // the vnlearn server run elsewhere to use; then nothing is started
     int learn_port = 8765;
     std::string learn_profile;  // vnlearn's game profile to select, or ""
     sys::Command learn_run;
 };
 
 Plan make_plan(const PlanInput& in);
+
+// The vnlearn server run elsewhere that Settings name, as a full address
+// ending in '/'; "" when they name none. "host" and "host:port" will do for
+// http, the port being vnlearn's own by default. False when it isn't an address.
+bool learn_server(const Settings& s, std::string& url, std::string& err);
 
 // The command that serves vnlearn on Settings' port, from its installation;
 // needs only in.settings, in.components and in.data_dir. False, with the

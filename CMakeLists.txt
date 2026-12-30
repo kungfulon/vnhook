@@ -294,6 +294,7 @@ if(VNHOOK_BUILD_TESTS)
     tests/test_pal_text.cpp
     tests/test_launcher.cpp
     tests/test_rosetta_wow64.cpp
+    src/launcher/session.cpp
     src/hook/aokana_text.cpp
     src/hook/frame_limit.cpp
     src/hook/kag_text.cpp

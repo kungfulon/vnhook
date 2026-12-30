@@ -1,5 +1,6 @@
 #include "net.h"
 
+#include <cctype>
 #include <cstring>
 
 #ifdef _WIN32
@@ -137,6 +138,26 @@ Socket connect_tcp(const std::string& host, uint16_t port, std::string& err) {
 
 void close_socket(Socket s) {
     if (s != kInvalid) close_native(native(s));
+}
+
+bool is_loopback(const std::string& host) {
+    std::string h = host;
+    for (char& c : h) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return h == "localhost" || h == "::1" || h.compare(0, 4, "127.") == 0;
+}
+
+std::string local_address_towards(const std::string& host, uint16_t port) {
+    std::string err;
+    Socket s = connect_tcp(host, port, err);
+    if (s == kInvalid) return std::string();
+    sockaddr_storage addr;
+    std::memset(&addr, 0, sizeof(addr));
+    socklen len = sizeof(addr);
+    char text[INET_ADDRSTRLEN] = "";
+    if (getsockname(native(s), reinterpret_cast<sockaddr*>(&addr), &len) == 0 && addr.ss_family == AF_INET)
+        inet_ntop(AF_INET, &reinterpret_cast<sockaddr_in*>(&addr)->sin_addr, text, sizeof(text));
+    close_socket(s);
+    return text;
 }
 
 bool send_all(Socket s, const char* data, size_t len) {

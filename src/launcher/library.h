@@ -74,7 +74,8 @@ struct Settings {
     bool learn = true;       // start vnlearn with each game (once it is installed)
     bool learn_at_launch = false;  // start vnlearn when the launcher opens
     bool learn_requested = false;  // the user chose to install vnlearn and it isn't done yet
-    int learn_port = 8765;
+    std::string learn_url;   // a vnlearn server run elsewhere; "" for the installed one (see learn_server())
+    int learn_port = 8765;   // the installed one's port
     bool learn_open = true;  // open its page when a game starts it (once per launcher run)
     std::string python;      // for installing vnlearn and LibreTranslate; "" finds one
 

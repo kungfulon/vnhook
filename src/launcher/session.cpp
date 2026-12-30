@@ -60,6 +60,20 @@ bool port_open(int port) {
     return true;
 }
 
+// vnlearn's settings, from its API at `url`; false when it isn't vnlearn that answers.
+bool learn_settings(const std::string& url, Json& out, std::string& err) {
+    HttpRequest req;
+    req.method = "GET";
+    if (!parse_http_url(url + "api/settings", req.url, err)) return false;
+    req.timeout_ms = 5000;
+    int status = 0;
+    std::string body;
+    if (!http_request(req, status, [&](const char* d, size_t n) { body.append(d, n); }, nullptr, err)) return false;
+    if (status == 200 && json_parse(body, out) && out.get("hook_port") && out.get("game_profile")) return true;
+    err = status == 200 ? "what answers there isn't vnlearn" : "HTTP " + std::to_string(status);
+    return false;
+}
+
 // "... pid 1234 ..." -> 1234
 long parse_pid(const std::string& line) {
     size_t at = line.find("pid ");
@@ -184,12 +198,15 @@ void Session::start_learn() {
     if (learn_->running()) {
         log("vnlearn is running at " + learn_->url() + "; it stays open when the game closes");
         if (open) learn_->open_page();
+    } else if (!plan_.learn_url.empty()) {
+        learn_->connect(plan_.learn_url, open);
+        if (!learn_->wait_ready(25000, &stop_)) return;
     } else {
         learn_->start(plan_.learn_run, plan_.learn_port, open);
         if (!learn_->wait_ready(25000, &stop_)) return;
         log("vnlearn stays open when the game closes, until the launcher quits");
     }
-    learn_->select_game(plan_.learn_profile, plan_.hook_port);
+    learn_->select_game(plan_.learn_profile, plan_.hook_host, plan_.hook_port);
 }
 
 void Session::start_libre() {
@@ -372,13 +389,45 @@ void Session::run() {
 
 // --- vnlearn --------------------------------------------------------------------
 
+std::string hook_address_for(const std::string& follows, const std::string& listens, const std::string& own) {
+    if (net::is_loopback(listens) || !net::is_loopback(follows)) return std::string();
+    return listens == "0.0.0.0" ? own : listens;
+}
+
+// Connecting to a computer that is off can take the system 20 seconds, so
+// nothing waits for the thread: it shares this with whoever asked.
+struct LearnServer::Probe {
+    std::string url;
+    std::atomic<bool> done{false};
+    bool ok = false;  // this and err: once done
+    std::string err;
+
+    static std::shared_ptr<Probe> start(const std::string& url) {
+        auto p = std::make_shared<Probe>();
+        p->url = url;
+        std::thread([p] {
+            Json settings;
+            p->ok = learn_settings(p->url, settings, p->err);
+            p->done = true;
+        }).detach();
+        return p;
+    }
+};
+
 LearnServer::LearnServer(std::string data_dir) : data_dir_(std::move(data_dir)) {}
 
 LearnServer::~LearnServer() {
     stop();
 }
 
+std::string LearnServer::remote_url() const {
+    std::lock_guard<std::mutex> lock(url_mu_);
+    return remote_;
+}
+
 std::string LearnServer::url() const {
+    const std::string remote = remote_url();
+    if (!remote.empty()) return remote;
     return "http://127.0.0.1:" + std::to_string(port_.load()) + "/";
 }
 
@@ -407,6 +456,14 @@ void LearnServer::open_page() {
 }
 
 void LearnServer::start(const sys::Command& run, int port, bool open_page) {
+    begin(run, port, std::string(), open_page);
+}
+
+void LearnServer::connect(const std::string& url, bool open_page) {
+    begin({}, port_.load(), url, open_page);
+}
+
+void LearnServer::begin(const sys::Command& run, int port, const std::string& remote, bool open_page) {
     std::lock_guard<std::mutex> lock(mu_);
     const State st = state_.load();
     if (st == State::Starting) {
@@ -424,14 +481,37 @@ void LearnServer::start(const sys::Command& run, int port, bool open_page) {
     proc_.reset();
     state_ = State::Starting;
     port_ = port;
+    {
+        std::lock_guard<std::mutex> url_lock(url_mu_);
+        remote_ = remote;
+    }
     open_when_ready_ = open_page;
     cancel_ = false;
     starter_ = std::thread([this, run] { run_start(run); });
 }
 
+bool LearnServer::reach_remote(const std::string& url) {
+    const auto probe = Probe::start(url);
+    for (int i = 0; i < 200 && !probe->done && !cancel_; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    if (cancel_) return false;
+    if (probe->done && probe->ok) {
+        add(LogSource::Launcher, "Using the vnlearn at " + url);
+        return true;
+    }
+    add(LogSource::Launcher,
+        "can't use the vnlearn at " + url + ": " + (probe->done ? probe->err : "no answer within 10 seconds"), true);
+    return false;
+}
+
 void LearnServer::run_start(sys::Command run) {
     const int port = port_.load();
-    if (port_open(port)) {
+    const std::string remote = remote_url();
+    if (!remote.empty()) {
+        const bool ok = reach_remote(remote);
+        if (cancel_) return;  // stop() takes it from here
+        state_ = ok ? State::External : State::Failed;
+        if (!ok) return;
+    } else if (port_open(port)) {
         add(LogSource::Launcher, "vnlearn is already running at " + url() + " (started elsewhere)");
         state_ = State::External;
     } else {
@@ -503,6 +583,24 @@ void LearnServer::stop() {
 
 void LearnServer::poll() {
     const State st = state_.load();
+    if (st != State::External) probe_.reset();
+    if (st == State::External && !remote_url().empty()) {
+        // Asked in the background: a computer that went away answers slowly.
+        const auto now = std::chrono::steady_clock::now();
+        if (!probe_) {
+            if (now < next_check_) return;
+            probe_ = Probe::start(remote_url());
+        }
+        if (!probe_->done) return;
+        const bool gone = !probe_->ok && probe_->url == remote_url();
+        const std::string err = probe_->err;
+        probe_.reset();
+        next_check_ = now + std::chrono::seconds(10);
+        State expected = State::External;
+        if (gone && state_.compare_exchange_strong(expected, State::Off))
+            add(LogSource::Launcher, "vnlearn at " + url() + " is gone: " + err, true);
+        return;
+    }
     if (st == State::External) {
         // Someone else's vnlearn: gone once its port stops answering.
         const auto now = std::chrono::steady_clock::now();
@@ -525,7 +623,7 @@ void LearnServer::poll() {
     add(LogSource::Launcher, "vnlearn stopped (exit code " + std::to_string(code) + ")", true);
 }
 
-void LearnServer::select_game(const std::string& profile, int hook_port) {
+void LearnServer::select_game(const std::string& profile, const std::string& hook_host, int hook_port) {
     // vnlearn's own settings API: select the game's tutor profile and the hook's port.
     JsonObjectWriter body;
     if (!profile.empty()) body.str("game_profile", profile);
@@ -533,6 +631,27 @@ void LearnServer::select_game(const std::string& profile, int hook_port) {
     HttpRequest req;
     req.method = "PUT";
     std::string err;
+    HttpUrl server;
+    Json settings;
+    if (!remote_url().empty() && parse_http_url(remote_url(), server, err) && !net::is_loopback(server.host) &&
+        learn_settings(remote_url(), settings, err)) {
+        // On another computer, "127.0.0.1" isn't where the game is. An address
+        // set there on purpose is kept.
+        std::string follows = settings.get_string("hook_host");
+        if (net::is_loopback(hook_host)) {
+            add(LogSource::Launcher,
+                "the hook only accepts programs on this computer, so a vnlearn on another one gets no lines: set the "
+                "game's Overlay tab > Connection > Reachable from (unless a tunnel brings it the hook's port)");
+        } else {
+            const std::string address =
+                hook_address_for(follows, hook_host, net::local_address_towards(server.host, server.port));
+            if (!address.empty()) {
+                body.str("hook_host", address);
+                follows = address;
+            }
+        }
+        add(LogSource::Launcher, "vnlearn follows the hook at " + follows + ":" + std::to_string(hook_port));
+    }
     if (!parse_http_url(url() + "api/settings", req.url, err)) return;
     req.headers.emplace_back("Content-Type", "application/json");
     req.body = body.text();

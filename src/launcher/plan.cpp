@@ -1,6 +1,7 @@
 #include "plan.h"
 
 #include "../common/config.h"
+#include "../common/http.h"
 #include "fs.h"
 #include "gameinfo.h"
 #include "presets.h"
@@ -25,6 +26,26 @@ const char* extra_name(Extra e) { return e == Extra::Learn ? "vnlearn" : "LibreT
 bool learn_enabled(const Game& g, const Settings& s) {
     if (g.learn != Toggle::Auto) return g.learn == Toggle::On;
     return s.learn;
+}
+
+bool learn_server(const Settings& s, std::string& url, std::string& err) {
+    url.clear();
+    const size_t b = s.learn_url.find_first_not_of(" \t");
+    if (b == std::string::npos) return true;
+    std::string text = s.learn_url.substr(b, s.learn_url.find_last_not_of(" \t") - b + 1);
+    if (text.find("://") == std::string::npos) {
+        const size_t slash = text.find('/');
+        const std::string host = text.substr(0, slash);
+        const size_t bracket = host.find(']');  // [::1] has colons of its own
+        if (host.find(':', bracket == std::string::npos ? 0 : bracket) == std::string::npos)
+            text.insert(host.size(), ":8765");
+        text = "http://" + text;
+    }
+    HttpUrl u;
+    if (!parse_http_url(text, u, err)) return false;
+    if (u.path.back() != '/') u.path += '/';
+    url = format_http_url(u);
+    return true;
 }
 
 int game_bits(const Game& g) {
@@ -296,7 +317,11 @@ void plan_learn(const PlanInput& in, Plan& plan) {
     const Settings& s = *in.settings;
     if (!learn_enabled(g, s)) return;
     std::string why;
-    if (!learn_command(in, plan.learn_run, why)) {
+    if (!learn_server(s, plan.learn_url, why)) {
+        plan.notes.push_back("no vnlearn: its server's address in Settings isn't valid: " + why);
+        return;
+    }
+    if (plan.learn_url.empty() && !learn_command(in, plan.learn_run, why)) {
         plan.notes.push_back("no vnlearn: " + why);
         return;
     }
@@ -337,6 +362,9 @@ Plan make_plan(const PlanInput& in) {
     auto port_it = installed.find("port");
     plan.hook_port = parse_port(port_it == installed.end() ? std::string() : port_it->second, kDefaultPort);
     plan.hook_port = parse_port(value_or(g.hook, "port", ""), plan.hook_port);
+    auto host_it = installed.find("host");
+    plan.hook_host = value_or(g.hook, "host", host_it == installed.end() ? std::string() : host_it->second);
+    if (plan.hook_host.empty()) plan.hook_host = kDefaultHost;
 
     // The game's hook settings.
     std::string text;

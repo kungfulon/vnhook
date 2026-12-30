@@ -5,9 +5,11 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <thread>
 
 #include "../src/common/config.h"
 #include "../src/common/json.h"
+#include "../src/common/net.h"
 #include "../src/launcher/components.h"
 #include "../src/launcher/discord.h"
 #include "../src/launcher/fs.h"
@@ -17,6 +19,7 @@
 #include "../src/launcher/line_splitter.h"
 #include "../src/launcher/plan.h"
 #include "../src/launcher/presets.h"
+#include "../src/launcher/session.h"
 #include "../src/launcher/steam.h"
 #include "check.h"
 
@@ -223,6 +226,7 @@ TEST(library_roundtrip) {
     lib.settings.learn_requested = true;
     lib.settings.learn_at_launch = true;
     lib.settings.learn_port = 9000;
+    lib.settings.learn_url = "http://192.168.1.20:8765";
     lib.settings.engine = "libretranslate";
     lib.settings.libre_url = "http://192.168.1.20:5000";
     lib.settings.libre_key = "secret";
@@ -259,6 +263,7 @@ TEST(library_roundtrip) {
     std::string err;
     CHECK(library_from_json(library_to_json(lib), back, err));
     CHECK(back.settings.model == "gpt-5.4-mini" && !back.settings.learn && back.settings.learn_port == 9000);
+    CHECK(back.settings.learn_url == "http://192.168.1.20:8765");
     CHECK(back.settings.learn_requested && back.settings.learn_at_launch);
     CHECK(back.settings.engine == "libretranslate" && back.settings.libre_url == "http://192.168.1.20:5000");
     CHECK(!back.settings.discord && back.settings.discord_client_id == "1234567890");
@@ -600,6 +605,140 @@ TEST(plan_steam_game_under_proton_uses_protons_wine) {
     g.wine = "/opt/proton-ge/files/bin/wine";  // chosen for the game: used as is
     p = make_plan(i.input(g, false));
     CHECK(p.errors.empty() && p.inject.argv[0] == g.wine);
+}
+
+TEST(learn_server_addresses) {
+    Settings s;
+    std::string url = "x", err;
+    CHECK(learn_server(s, url, err) && url.empty());
+    const std::pair<const char*, const char*> good[] = {
+        {"http://192.168.1.20:8765", "http://192.168.1.20:8765/"},
+        {" 192.168.1.20 ", "http://192.168.1.20:8765/"},
+        {"study-pc:9000", "http://study-pc:9000/"},
+        {"[::1]", "http://[::1]:8765/"},
+        {"https://learn.example.org/vn", "https://learn.example.org:443/vn/"},
+    };
+    for (const auto& c : good) {
+        s.learn_url = c.first;
+        CHECK(learn_server(s, url, err) && url == c.second);
+    }
+    for (const char* bad : {"ftp://x", "http://", "pc:99999"}) {
+        s.learn_url = bad;
+        CHECK(!learn_server(s, url, err) && !err.empty());
+    }
+}
+
+TEST(plan_uses_a_vnlearn_run_elsewhere) {
+    Install i;  // vnlearn isn't installed here, and needn't be
+    Game g;
+    g.id = "g";
+    g.exe = i.t.file("games/g/g.exe", fake_pe(64));
+    g.learn_profile = "sprb";
+    i.s.learn_url = "192.168.1.20";
+    Plan p = make_plan(i.input(g));
+    CHECK(p.learn && p.learn_url == "http://192.168.1.20:8765/" && p.learn_run.argv.empty());
+    CHECK(p.learn_profile == "sprb" && p.hook_host == "127.0.0.1");
+    g.hook["host"] = "0.0.0.0";
+    CHECK(make_plan(i.input(g)).hook_host == "0.0.0.0");
+    i.s.learn_url = "http://";
+    p = make_plan(i.input(g));
+    CHECK(!p.learn && !p.notes.empty());
+    i.s.learn_url = "192.168.1.20";
+    g.learn = Toggle::Off;
+    CHECK(!make_plan(i.input(g)).learn);
+}
+
+namespace {
+
+// Answers one GET/PUT per body, in turn, recording the requests.
+struct FakeLearn {
+    net::Socket listener = net::kInvalid;
+    std::vector<std::string> requests;
+    std::thread thread;
+
+    bool start(uint16_t port, std::vector<std::string> bodies) {
+        std::string err;
+        net::startup();
+        listener = net::listen_tcp("127.0.0.1", port, err);
+        if (listener == net::kInvalid) return false;
+        thread = std::thread([this, bodies] {
+            for (const std::string& body : bodies) {
+                std::vector<bool> ready;
+                if (net::wait_readable({listener}, ready, 10000) <= 0) return;  // never came: the test says so
+                net::Socket c = net::accept_client(listener);
+                std::string r;
+                char buf[2048];
+                int n;
+                while ((n = net::recv_some(c, buf, sizeof(buf))) > 0) {
+                    r.append(buf, static_cast<size_t>(n));
+                    const size_t end = r.find("\r\n\r\n"), cl = r.find("Content-Length: ");
+                    if (end != std::string::npos &&
+                        r.size() >= end + 4 + (cl == std::string::npos ? 0 : std::stoul(r.substr(cl + 16))))
+                        break;
+                }
+                requests.push_back(r);
+                net::send_all(c, "HTTP/1.1 200 OK\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body);
+                net::close_socket(c);
+            }
+        });
+        return true;
+    }
+    void stop() {
+        thread.join();
+        net::close_socket(listener);
+    }
+};
+
+const char* const kLearnSettings = "{\"hook_host\":\"127.0.0.1\",\"hook_port\":47100,\"game_profile\":\"anemoi\"}";
+
+bool contains(const std::string& s, const char* part) { return s.find(part) != std::string::npos; }
+
+} // namespace
+
+TEST(learn_server_connects_to_one_run_elsewhere) {
+    TempDir t;
+    FakeLearn server;
+    const bool up = server.start(47391, {"{}", kLearnSettings, "{}"});
+    CHECK(up);
+    if (!up) return;
+    const std::string url = "http://127.0.0.1:47391/";
+    LearnServer learn(t.path);
+    // Something else answers there.
+    learn.connect(url, false);
+    CHECK(!learn.wait_ready(15000) && learn.state() == LearnServer::State::Failed);
+    // vnlearn does.
+    learn.connect(url, false);
+    CHECK(learn.wait_ready(15000) && learn.state() == LearnServer::State::External);
+    CHECK(learn.url() == url && learn.remote_url() == url);
+    learn.select_game("sprb", "0.0.0.0", 47101);
+    server.stop();
+    CHECK(server.requests.size() == 3);
+    if (server.requests.size() != 3) return;
+    CHECK(server.requests[1].compare(0, 22, "GET /api/settings HTTP") == 0);
+    CHECK(server.requests[2].compare(0, 17, "PUT /api/settings") == 0);
+    // On this computer (or through a tunnel) its own hook address is right.
+    CHECK(contains(server.requests[2], "\"game_profile\":\"sprb\"") && contains(server.requests[2], "47101") &&
+          !contains(server.requests[2], "hook_host"));
+    // Gone: noticed without blocking the caller.
+    for (int k = 0; k < 200 && learn.running(); ++k) {
+        learn.poll();
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    CHECK(learn.state() == LearnServer::State::Off);
+}
+
+TEST(learn_server_tells_another_computer_where_the_hook_is) {
+    CHECK(net::is_loopback("LocalHost") && net::is_loopback("127.0.0.1") && !net::is_loopback("192.168.1.20"));
+    CHECK(hook_address_for("127.0.0.1", "0.0.0.0", "192.168.1.5") == "192.168.1.5");
+    CHECK(hook_address_for("127.0.0.1", "10.0.0.2", "192.168.1.5") == "10.0.0.2");
+    CHECK(hook_address_for("127.0.0.1", "0.0.0.0", "").empty());
+    CHECK(hook_address_for("192.168.1.9", "0.0.0.0", "192.168.1.5").empty());    // set there on purpose
+    CHECK(hook_address_for("127.0.0.1", "127.0.0.1", "192.168.1.5").empty());  // the hook lets nobody else in
+    std::string err;
+    CHECK(net::startup());
+    net::Socket s = net::listen_tcp("127.0.0.1", 47392, err);
+    CHECK(s != net::kInvalid && net::local_address_towards("127.0.0.1", 47392) == "127.0.0.1");
+    net::close_socket(s);
 }
 
 TEST(learn_setup_lists_what_installing_vnlearn_takes) {
